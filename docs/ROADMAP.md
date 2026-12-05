@@ -8,9 +8,9 @@ Typing the same data into every job application is slow. The goal is a Chrome ex
 This is a roadmap of chunks, not an implementation plan. Each milestone ends in something usable and testable. It has been revised after reviews for edge cases, unintended behaviour and overengineering.
 
 ## What exists today
-- `backend/`: Go + Gin. `storage.go` and `upload.go` (`uploadHandler`: 10 MB limit, content sniffing, random keys) handle resume files in R2. `/upload` has **no auth** yet. It is to be replaced by a TypeScript Worker that keeps this behaviour.
+- `worker/`: TypeScript Cloudflare Worker for authenticated resume upload and download in R2. It replaced the Go backend (removed once the Worker matched its upload behaviour).
 - `frontend/`: Vite + React + TS template. It becomes the extension's options page, so there is no separate web app.
-- `.github/workflows/`: CI for the backend and frontend.
+- `.github/workflows/`: CI for the Worker, Firestore rules and frontend.
 
 ## Architecture
 ```

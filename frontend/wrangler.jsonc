@@ -1,0 +1,9 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Cloudflare Pages project for the static options page (`pnpm run deploy`).
+  // The live origin (https://<name>.pages.dev or a custom domain) must be the Worker's ALLOWED_ORIGIN
+  // and a Firebase Auth authorized domain.
+  "name": "complicate",
+  "compatibility_date": "2026-12-01",
+  "pages_build_output_dir": "./dist"
+}

@@ -1,10 +1,11 @@
 import { expect, type Page, test as base } from '@playwright/test'
+import { E2E_ORIGIN } from './origin'
 
 // Matches VITE_WORKER_URL in .env.e2e. The real Worker rejects emulator tokens (and has its own
 // tests), so the browser's calls to it are answered by an in-memory stub.
 const WORKER_FILES_URL = 'http://localhost:8787/v1/files/**'
 const CORS_HEADERS = {
-  'Access-Control-Allow-Origin': 'http://localhost:5173',
+  'Access-Control-Allow-Origin': E2E_ORIGIN,
   'Access-Control-Allow-Methods': 'GET, PUT',
   'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Content-SHA256',
   'Access-Control-Expose-Headers': 'Retry-After',

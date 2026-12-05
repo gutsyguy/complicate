@@ -1,3 +1,6 @@
 allowBuilds:
   '@firebase/util': false
   protobufjs: false
+  # Wrangler (Pages deploys) needs these native binaries, as in worker/.
+  esbuild: true
+  workerd: true
