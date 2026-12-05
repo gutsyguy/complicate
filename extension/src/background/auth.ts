@@ -7,13 +7,19 @@ const HTTP_UNAUTHORIZED = 401
 // Firebase rejects a revoked or stale Google access token with these codes; a fresh token fixes it.
 const STALE_GOOGLE_TOKEN_CODES = new Set(['auth/invalid-credential', 'auth/invalid-idp-response'])
 
+const MAX_CHROME_ERROR_LENGTH = 200
+
 async function chromeAccessToken(interactive: boolean): Promise<string> {
   try {
     const { token } = await chrome.identity.getAuthToken({ interactive })
-    if (!token) throw new Error('no token')
+    if (!token) throw new Error('Chrome returned no token.')
     return token
-  } catch {
-    throw new UserFacingError(interactive ? 'Google sign-in was cancelled or failed.' : 'Not signed in to Chrome.')
+  } catch (err) {
+    // Chrome's reason (e.g. "bad client id", "The user did not approve access.") is about the OAuth setup,
+    // never profile data, and is what's needed to fix a failing sign-in, so it is shown.
+    const reason = err instanceof Error ? err.message.slice(0, MAX_CHROME_ERROR_LENGTH) : ''
+    const summary = interactive ? 'Google sign-in was cancelled or failed.' : 'Not signed in to Chrome.'
+    throw new UserFacingError(reason ? `${summary} (${reason})` : summary)
   }
 }
 
