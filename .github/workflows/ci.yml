@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: ["**"]
   schedule:
     # Weekly full run, mainly to surface newly published Go vulnerabilities
     # on main without blocking unrelated PRs.
