@@ -15,6 +15,7 @@ you review every answer and press Submit yourself. Greenhouse and Lever come nex
   - finds the form's questions
   - matches each one exactly against known wordings (`src/content/dictionary.ts`)
   - fills the empty questions it is sure of, and highlights the rest
+  - records your Submit on a form it filled (application history, below)
 
 Rules the code keeps:
 
@@ -24,6 +25,29 @@ Rules the code keeps:
 - **Never overwrite you.** Questions that already have an answer, or that you have typed in, are left alone.
 - **Sensitive answers stay in memory.** Eligibility and self-identification are read on Fill, used, and dropped.
   They are never stored by the extension, logged, or shown in the popup.
+
+## Application history (M5)
+
+When you press Submit on a form Complicate filled, the content script (`src/content/history.ts`) reads the page as
+it stands and the service worker (`src/background/history.ts`) records it under
+`users/{uid}/applications/{ats_company_jobId}/attempts/{attemptId}`. The options page lists records in its
+Applications tab and previews the exact resume sent.
+
+- **What is kept:** the company, role, job URL and description (plain text, at most 20,000 characters), the
+  resume variant and version (`verified` only when the attached bytes hash to that version, otherwise
+  `unknown`), and each question's label with its final state.
+- **Answer values:** kept only for questions the dictionary recognizes as non-sensitive (name, email, phone,
+  links, location, school, employer). Eligibility, self-ID and pronouns keep only "answered" or "declined", and
+  every unrecognized question keeps only "answered" or "unanswered".
+- **Status:** `needs_confirmation` at the click; `submitted` once Ashby's success view replaces the form after
+  that click. Otherwise the user settles it in the options page. A re-click (after a validation error) updates the
+  same attempt; each new fill starts a new one.
+- **Durable:** records wait in `chrome.storage.local` (`historyQueue`, at most 50) until Firestore accepts them.
+  The queue is synced when a record is added, when the popup opens, on browser start and after sign-in. Records
+  Firestore refuses are kept and counted in the popup, never dropped.
+- **Known limits:** the history needs a live check on Ashby (without submitting a real application) for the
+  success-view selector (`SUCCESS_CONTAINER` in `src/content/ashby.ts`) and for embedded job boards' URLs. If the
+  extension is reloaded or updated while a form is open, that page's Submit can't be recorded.
 
 ## Setup
 

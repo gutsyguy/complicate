@@ -332,3 +332,73 @@ export const educationPath = (uid: string) => `users/${uid}/education`
 export const resumesPath = (uid: string) => `users/${uid}/resumes`
 export const eligibilityPath = (uid: string) => `users/${uid}/eligibility`
 export const versionsPath = (uid: string, variantId: string) => `users/${uid}/resumes/${variantId}/versions`
+export const applicationsPath = (uid: string) => `users/${uid}/applications`
+export const attemptsPath = (uid: string, applicationId: string) => `users/${uid}/applications/${applicationId}/attempts`
+
+// ---- Application history (docs/ROADMAP.md, M5) ----
+
+export const MAX_JOB_DESCRIPTION_LENGTH = 20_000
+export const MAX_COMPANY_LENGTH = 200
+export const MAX_ROLE_LENGTH = 300
+export const MAX_JOB_URL_LENGTH = 500
+export const MAX_ANSWERS = 100
+export const MAX_ANSWER_LABEL_LENGTH = 500
+export const MAX_ANSWER_VALUE_LENGTH = 2000
+export const MAX_RESUME_FILENAME_LENGTH = 200
+/** Each part of an application id: the company slug and the ATS job id. */
+export const JOB_KEY_PART_PATTERN = /^[A-Za-z0-9-]{1,100}$/
+
+export const ATS_IDS = ['ashby', 'greenhouse', 'lever'] as const
+export type AtsId = (typeof ATS_IDS)[number]
+
+export const APPLICATION_STATUSES = {
+  needs_confirmation: 'Needs confirmation',
+  submitted: 'Submitted',
+  not_submitted: 'Not submitted',
+} as const
+export type ApplicationStatus = keyof typeof APPLICATION_STATUSES
+
+/**
+ * One question as it stood at Submit. `value` is kept only for questions the extension recognizes as
+ * non-sensitive (name, email, links...); every other answer is reduced to its state.
+ */
+export interface RecordedAnswer {
+  label: string
+  state: 'answered' | 'unanswered' | 'declined'
+  value: string | null
+}
+
+/** `verified`: the attached bytes hash to this stored version. `unknown`: some other file was sent. */
+export type RecordedResume =
+  | { match: 'verified'; variantId: string; versionId: string; fileId: string; filename: string; sha256: string }
+  | { match: 'unknown'; filename: string }
+  | { match: 'none' }
+
+export interface ApplicationJob {
+  ats: AtsId
+  companySlug: string
+  jobId: string
+  company: string
+  role: string
+  /** https only, or '' when unknown. */
+  jobUrl: string
+  /** Plain text, never HTML. */
+  description: string
+}
+
+export interface Application extends ApplicationJob {
+  id: string
+  latest: { attemptId: string; status: ApplicationStatus; clickedAt: StoredTimestamp | null }
+}
+
+export interface ApplicationAttempt {
+  id: string
+  status: ApplicationStatus
+  /** null exactly while the status is needs_confirmation. */
+  confirmedBy: 'ats' | 'user' | null
+  clickedAt: StoredTimestamp | null
+  resume: RecordedResume
+  answers: RecordedAnswer[]
+}
+
+export const applicationIdOf = (ats: AtsId, companySlug: string, jobId: string) => `${ats}_${companySlug}_${jobId}`

@@ -1,4 +1,4 @@
-import { seedUser } from './firestore'
+import { listDocuments, seedUser } from './firestore'
 import { expect, formTabId, NOTION_APPLICATION_URL, openPopup, question, test } from './fixtures'
 
 const SPONSORSHIP = '790b5934-74f5-46f5-897a-675b7f37f2f3'
@@ -61,4 +61,39 @@ test('fills the recorded Notion form: every required question is answered or hig
   for (const secret of ['Ada', 'Lovelace', 'ada@example.com', '415 555', 'female', 'She/Her', 'authorized', 'sponsorship']) {
     expect(stored).not.toContain(secret)
   }
+})
+
+test.describe('pressing Submit on the recorded form', () => {
+  // The submit request is still blocked (nothing leaves the test); it is only allowed to be attempted.
+  test.use({ allowedMutations: ['ApiSubmitSingleApplicationFormAction'] })
+
+  test('records the application as needing confirmation, never as submitted', async ({ context, serviceWorker, extensionId, uid }) => {
+    await seedUser(uid)
+    const job = await context.newPage()
+    await job.goto(NOTION_APPLICATION_URL)
+    const popup = await openPopup(context, extensionId, await formTabId(serviceWorker))
+    await popup.getByRole('button', { name: 'Fill' }).click()
+    await expect(popup.getByRole('region', { name: 'Filled' })).toBeVisible({ timeout: 30_000 })
+    // Let the fill's follow-up passes finish: Submit is blocked while one writes.
+    await job.waitForTimeout(2_000)
+
+    await job.getByRole('button', { name: 'Submit Application' }).click()
+    let attempts: Record<string, Record<string, unknown>> = {}
+    await expect
+      .poll(async () => {
+        const applications = await listDocuments(`users/${uid}/applications`)
+        const [id] = Object.keys(applications)
+        attempts = id ? await listDocuments(`users/${uid}/applications/${id}/attempts`) : {}
+        return Object.keys(attempts).length
+      }, { timeout: 15_000 })
+      .toBe(1)
+    const applications = await listDocuments(`users/${uid}/applications`)
+    expect(Object.keys(applications)[0]).toBe('ashby_notion_1fc309c8-da20-4ff2-84c7-8b863ece2b0a')
+    expect(Object.values(applications)[0]).toMatchObject({ company: 'Notion', companySlug: 'notion' })
+    // Ashby never confirmed it (the request was blocked), so it is not recorded as submitted.
+    await job.waitForTimeout(2_000)
+    const [attempt] = Object.values(await listDocuments(`users/${uid}/applications/${Object.keys(applications)[0]}/attempts`))
+    expect(attempt).toMatchObject({ status: 'needs_confirmation', confirmedBy: null })
+    expect(attempt.resume).toMatchObject({ match: 'verified', variantId: 'backend' })
+  })
 })

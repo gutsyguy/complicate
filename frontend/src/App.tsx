@@ -1,6 +1,7 @@
 import type { User } from 'firebase/auth'
 import { useEffect, useState } from 'react'
 import { appConfig, type AppServices } from './firebase'
+import { ApplicationsSection } from './sections/ApplicationsSection'
 import { EducationSection } from './sections/EducationSection'
 import { EligibilitySection } from './sections/EligibilitySection'
 import { ExperienceSection } from './sections/ExperienceSection'
@@ -20,6 +21,7 @@ const TABS = [
   { id: 'eligibility', label: 'Eligibility' },
   { id: 'self-id', label: 'Self-ID' },
   { id: 'preferences', label: 'Preferences' },
+  { id: 'applications', label: 'Applications' },
 ] as const
 type TabId = (typeof TABS)[number]['id']
 const DEFAULT_TAB: TabId = 'personal'
@@ -68,6 +70,7 @@ function Workspace({ services, user, onSessionExpired }: { services: AppServices
       {tab === 'eligibility' && <EligibilitySection services={services} user={user} />}
       {tab === 'self-id' && <SelfIdSection services={services} user={user} />}
       {tab === 'preferences' && <PreferencesSection services={services} user={user} />}
+      {tab === 'applications' && <ApplicationsSection services={services} user={user} onSessionExpired={onSessionExpired} />}
     </>
   )
 }

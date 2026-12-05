@@ -12,7 +12,18 @@ import {
 import { signIn, signOut } from './auth'
 import { toUserMessage, UserFacingError } from './errors'
 import { listVariants, loadFillData, loadResume, readProfile } from './fillData'
-import { forgetFrame, forgetTab, pickTarget, recordFrame } from './frames'
+import { sanitizeJobIdHint } from '../shared/historySanitize'
+import { forgetFrame, forgetTab, pickTarget, recordFrame, targetPage } from './frames'
+import {
+  confirmSubmit,
+  flush,
+  forgetHistoryTab,
+  previousApplication,
+  recordSubmit,
+  rememberFill,
+  retryFailed,
+  unsyncedCounts,
+} from './history'
 import { currentUser, exposeE2eSignIn, requireUser } from './services'
 
 const LAST_VARIANT_KEY = 'lastVariantId'
@@ -32,11 +43,15 @@ function chooseVariant(variants: VariantOption[], lastUsed: unknown, profileDefa
 async function getState(tabId: number): Promise<PopupState> {
   const user = await currentUser()
   if (!user) return { signedIn: false }
-  const [profile, variants, stored, target] = await Promise.all([
+  // History is extra: it never fails or holds up the popup (both are local reads or capped lookups).
+  void flush()
+  const [profile, variants, stored, target, previous, unsynced] = await Promise.all([
     readProfile(user.uid),
     listVariants(user.uid),
     chrome.storage.local.get(LAST_VARIANT_KEY),
     pickTarget(tabId),
+    targetPage(tabId).then((page) => previousApplication(user.uid, page)).catch(() => null),
+    unsyncedCounts(user.uid).catch(() => ({ pending: 0, failed: 0, full: false })),
   ])
   return {
     signedIn: true,
@@ -44,6 +59,8 @@ async function getState(tabId: number): Promise<PopupState> {
     variants,
     selectedVariantId: chooseVariant(variants, stored[LAST_VARIANT_KEY], profile.defaultResumeId),
     target,
+    previousApplication: previous,
+    unsynced,
   }
 }
 
@@ -63,6 +80,8 @@ async function fill(tabId: number, variantId: string | null): Promise<FillReport
   }
   if (variantId !== null) await chrome.storage.local.set({ [LAST_VARIANT_KEY]: variantId })
   if (!result.ok) throw new UserFacingError(result.message)
+  // Only a fill that ran makes a later Submit on this tab (for this job) one Complicate filled.
+  await rememberFill(tabId, user.uid, await targetPage(tabId))
   return result.value
 }
 
@@ -81,7 +100,10 @@ async function handle(request: BackgroundRequest, sender: chrome.runtime.Message
     // From content scripts on allow-listed job sites only.
     case 'formDetected': {
       const frame = atsFrameOf(sender)
-      if (frame) await recordFrame(frame.tabId, frame.frameId, frame.origin, request.fieldCount)
+      if (frame) {
+        const page = { url: sender.url, jobIdHint: sanitizeJobIdHint(request.jobIdHint) }
+        await recordFrame(frame.tabId, frame.frameId, frame.origin, request.fieldCount, page)
+      }
       return null
     }
     case 'formGone': {
@@ -92,11 +114,31 @@ async function handle(request: BackgroundRequest, sender: chrome.runtime.Message
     case 'downloadResume':
       if (!atsFrameOf(sender)) return { ok: false, message: 'Not allowed.' }
       return attempt(async () => loadResume((await requireUser()).uid, request.variantId))
+    case 'recordSubmit': {
+      const frame = atsFrameOf(sender)
+      if (!frame || !sender.url) return { ok: false, message: 'Not allowed.' }
+      const pageUrl = sender.url
+      return attempt(async () => {
+        await recordSubmit(frame.tabId, pageUrl, request.submit)
+        return null
+      })
+    }
+    case 'submitConfirmed': {
+      const frame = atsFrameOf(sender)
+      if (frame) await confirmSubmit(frame.tabId).catch(() => {})
+      return null
+    }
     // From the extension's own popup only: a job page can never start a fill or a sign-in.
     case 'getState':
       return isExtensionPage(sender) ? attempt(() => getState(request.tabId)) : null
     case 'signIn':
-      return isExtensionPage(sender) ? attempt(async () => (await signIn(), null)) : null
+      if (!isExtensionPage(sender)) return null
+      return attempt(async () => {
+        await signIn()
+        // Records refused for the previous session get another chance; never holds up the sign-in.
+        void retryFailed().catch(() => {})
+        return null
+      })
     case 'signOut':
       return isExtensionPage(sender) ? attempt(async () => (await signOut(), null)) : null
     case 'fill':
@@ -114,4 +156,9 @@ chrome.runtime.onMessage.addListener((request: unknown, sender, sendResponse) =>
   return true // keeps sendResponse valid while the async handler runs
 })
 
-chrome.tabs.onRemoved.addListener((tabId) => void forgetTab(tabId))
+chrome.tabs.onRemoved.addListener((tabId) => {
+  void forgetTab(tabId)
+  void forgetHistoryTab(tabId)
+})
+// Records queued while the browser was closed or offline.
+chrome.runtime.onStartup.addListener(() => void flush())

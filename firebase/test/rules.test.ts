@@ -17,6 +17,7 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
+  writeBatch,
 } from "firebase/firestore";
 import { afterAll, beforeAll, beforeEach, describe, it } from "vitest";
 
@@ -275,6 +276,100 @@ describe("eligibility", () => {
     await assertFails(setDoc(at("US"), { ...valid, relocate: "no thanks" }));
     await assertFails(setDoc(at("US"), { authorized: "yes", sponsorship: "no" }));
     await assertFails(setDoc(at("US"), { ...valid, note: "x" }));
+  });
+});
+
+describe("application history", () => {
+  const APPLICATION_ID = "ashby_notion_1fc309c8-da20";
+  const ATTEMPT_ID = "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+  const applicationPath = `users/${ALICE}/applications/${APPLICATION_ID}`;
+  const attemptPath = `${applicationPath}/attempts/${ATTEMPT_ID}`;
+  const validApplication = () => ({
+    ats: "ashby",
+    companySlug: "notion",
+    jobId: "1fc309c8-da20",
+    company: "Notion",
+    role: "Software Engineer",
+    jobUrl: "https://jobs.ashbyhq.com/notion/1fc309c8-da20",
+    description: "Build things.",
+    latest: { attemptId: ATTEMPT_ID, status: "needs_confirmation", clickedAt: fixedTime },
+  });
+  const validAttempt = () => ({
+    status: "needs_confirmation",
+    confirmedBy: null,
+    clickedAt: fixedTime,
+    resume: {
+      match: "verified",
+      variantId: "r1",
+      versionId: VERSION_ID,
+      fileId: `${VERSION_ID}.pdf`,
+      filename: "resume.pdf",
+      sha256: SHA256,
+    },
+    answers: [{ label: "Name", state: "answered", value: "Alice" }],
+  });
+  const createBoth = (db: ReturnType<typeof aliceDb>, application: object, attempt: object) => {
+    const batch = writeBatch(db);
+    batch.set(doc(db, applicationPath), application);
+    batch.set(doc(db, attemptPath), attempt);
+    return batch.commit();
+  };
+  const seedAttempt = (attempt: object) =>
+    testEnv.withSecurityRulesDisabled(async (admin) => {
+      await setDoc(doc(admin.firestore(), applicationPath), validApplication());
+      await setDoc(doc(admin.firestore(), attemptPath), attempt);
+    });
+
+  it("lets only the owner record and read an application", async () => {
+    await assertSucceeds(createBoth(aliceDb(), validApplication(), validAttempt()));
+    await assertSucceeds(getDocs(collection(aliceDb(), `${applicationPath}/attempts`)));
+    await assertFails(getDoc(doc(bobDb(), applicationPath)));
+    await assertFails(getDoc(doc(anonymousDb(), attemptPath)));
+    await assertFails(createBoth(bobDb(), validApplication(), validAttempt()));
+  });
+
+  it("rejects applications with a mismatched id, bad keys, unsafe links or oversized text", async () => {
+    const reject = (application: object) => assertFails(createBoth(aliceDb(), application, validAttempt()));
+    await reject({ ...validApplication(), jobId: "other" });
+    await reject({ ...validApplication(), ats: "workday" });
+    await reject({ ...validApplication(), companySlug: "no_tion" });
+    await reject({ ...validApplication(), jobUrl: "javascript:alert(1)" });
+    await reject({ ...validApplication(), description: "x".repeat(20_001) });
+    await reject({ ...validApplication(), salary: "x" });
+    const { role: _role, ...missingRole } = validApplication();
+    await reject(missingRole);
+  });
+
+  it("rejects attempts with inconsistent status, bad resumes or too many answers", async () => {
+    const reject = (attempt: object) => assertFails(createBoth(aliceDb(), validApplication(), attempt));
+    await reject({ ...validAttempt(), status: "submitted" });
+    await reject({ ...validAttempt(), status: "submitted", confirmedBy: "user" });
+    await reject({ ...validAttempt(), resume: { ...validAttempt().resume, sha256: "nothex" } });
+    await reject({ ...validAttempt(), resume: { ...validAttempt().resume, fileId: "x.docx" } });
+    await reject({ ...validAttempt(), resume: { match: "unknown", filename: "a.pdf", versionId: VERSION_ID } });
+    await reject({ ...validAttempt(), answers: Array.from({ length: 101 }, () => ({})) });
+    await assertSucceeds(createBoth(aliceDb(), validApplication(), { ...validAttempt(), resume: { match: "none" } }));
+  });
+
+  it("accepts an attempt already confirmed by the ATS", async () => {
+    await assertSucceeds(
+      createBoth(aliceDb(), validApplication(), { ...validAttempt(), status: "submitted", confirmedBy: "ats" }),
+    );
+  });
+
+  it("lets an unresolved attempt change once, keeping its click time", async () => {
+    await seedAttempt(validAttempt());
+    const attempt = doc(aliceDb(), attemptPath);
+    await assertSucceeds(updateDoc(attempt, { answers: [] }));
+    await assertFails(updateDoc(attempt, { clickedAt: Timestamp.fromDate(new Date("2025-02-01T00:00:00Z")) }));
+    await assertSucceeds(updateDoc(attempt, { status: "submitted", confirmedBy: "user" }));
+    await assertFails(updateDoc(attempt, { status: "not_submitted", confirmedBy: "user" }));
+  });
+
+  it("never deletes history", async () => {
+    await seedAttempt(validAttempt());
+    await assertFails(deleteDoc(doc(aliceDb(), attemptPath)));
+    await assertFails(deleteDoc(doc(aliceDb(), applicationPath)));
   });
 });
 

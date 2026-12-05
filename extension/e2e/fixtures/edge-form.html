@@ -1,17 +1,23 @@
 <!doctype html>
 <!-- A small form using Ashby's markup and class names (as observed on live forms), for cases the recorded
-     Notion form doesn't have. The submit button records a click in the page title; tests assert it never happens. -->
+     Notion form doesn't have. The submit button records a click in the page title (fill tests assert it never
+     happens); like Ashby, it refuses an empty name, and otherwise replaces the form with the success view. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <title>Edge cases</title>
   <script type="application/ld+json">
-    {"@type": "JobPosting", "jobLocation": {"@type": "Place", "address": {"addressCountry": "United States"}},
+    {"@type": "JobPosting", "title": "Platform Engineer", "identifier": {"@type": "PropertyValue", "value": "edge-cases"},
+     "hiringOrganization": {"@type": "Organization", "name": "Edge Co"},
+     "description": "\u003cp\u003eAbout \u003cb\u003eEdge Co\u003c/b\u003e\u003c/p\u003e\u003cul\u003e\u003cli\u003eBuild things\u003c/li\u003e\u003cli\u003eShip them\u003c/li\u003e\u003c/ul\u003e\u003cscript\u003ealert(1)\u003c/script\u003e",
+     "jobLocation": {"@type": "Place", "address": {"addressCountry": "United States"}},
      "applicantLocationRequirements": {"@type": "Country", "name": "United States"}}
   </script>
   <style>body { font: 14px sans-serif; } .ashby-application-form-field-entry, fieldset { margin: 12px 0; }</style>
 </head>
 <body>
+  <!-- A real form, as on Ashby: clicking Submit fires both click and submit, and Enter submits too. -->
+  <form id="application" onsubmit="event.preventDefault(); submitApplication()">
   <div class="ashby-application-form-container">
     <div class="ashby-application-form-field-entry">
       <label class="ashby-application-form-question-title _required_e2e" for="_systemfield_name">Full Name</label>
@@ -39,29 +45,29 @@
     <div class="ashby-application-form-field-entry" id="authorized-entry">
       <label class="ashby-application-form-question-title _required_e2e" for="authorized">Are you legally authorized to work in the United States?</label>
       <div class="ashby-application-form-input-yesno">
-        <button class="ashby-application-form-input-yesno-option" aria-pressed="false">Yes</button>
-        <button class="ashby-application-form-input-yesno-option" aria-pressed="false">No</button>
+        <button type="button" class="ashby-application-form-input-yesno-option" aria-pressed="false">Yes</button>
+        <button type="button" class="ashby-application-form-input-yesno-option" aria-pressed="false">No</button>
       </div>
     </div>
     <div class="ashby-application-form-field-entry">
       <label class="ashby-application-form-question-title _required_e2e" for="negated">Are you not legally authorized to work in the United States?</label>
       <div class="ashby-application-form-input-yesno">
-        <button class="ashby-application-form-input-yesno-option" aria-pressed="false">Yes</button>
-        <button class="ashby-application-form-input-yesno-option" aria-pressed="false">No</button>
+        <button type="button" class="ashby-application-form-input-yesno-option" aria-pressed="false">Yes</button>
+        <button type="button" class="ashby-application-form-input-yesno-option" aria-pressed="false">No</button>
       </div>
     </div>
     <div class="ashby-application-form-field-entry">
       <label class="ashby-application-form-question-title _required_e2e" for="two-countries">Are you legally authorized to work in the United States or Canada?</label>
       <div class="ashby-application-form-input-yesno">
-        <button class="ashby-application-form-input-yesno-option" aria-pressed="false">Yes</button>
-        <button class="ashby-application-form-input-yesno-option" aria-pressed="false">No</button>
+        <button type="button" class="ashby-application-form-input-yesno-option" aria-pressed="false">Yes</button>
+        <button type="button" class="ashby-application-form-input-yesno-option" aria-pressed="false">No</button>
       </div>
     </div>
     <div class="ashby-application-form-field-entry">
       <label class="ashby-application-form-question-title _required_e2e" for="germany">Are you legally authorized to work in Germany?</label>
       <div class="ashby-application-form-input-yesno">
-        <button class="ashby-application-form-input-yesno-option" aria-pressed="false">Yes</button>
-        <button class="ashby-application-form-input-yesno-option" aria-pressed="false">No</button>
+        <button type="button" class="ashby-application-form-input-yesno-option" aria-pressed="false">Yes</button>
+        <button type="button" class="ashby-application-form-input-yesno-option" aria-pressed="false">No</button>
       </div>
     </div>
     <fieldset class="ashby-application-form-input-radio-group">
@@ -71,7 +77,9 @@
       <div><input type="radio" name="race" id="race-2"><label for="race-2">Decline to self-identify</label></div>
     </fieldset>
   </div>
-  <button class="ashby-application-form-submit-button" onclick="document.title = 'SUBMITTED'">Submit Application</button>
+  <button type="submit" class="ashby-application-form-submit-button">Submit Application</button>
+  </form>
+  <p id="submit-error" role="alert"></p>
   <script>
     // Yes/no buttons behave like Ashby's: aria-pressed marks the choice.
     for (const button of document.querySelectorAll('.ashby-application-form-input-yesno-option')) {
@@ -87,6 +95,21 @@
       entry.className = 'ashby-application-form-field-entry'
       entry.innerHTML = '<label class="ashby-application-form-question-title _required_e2e" for="conditional">LinkedIn Profile</label><input id="conditional" type="text">'
       setTimeout(() => document.getElementById('authorized-entry').after(entry), 200)
+    }
+    function submitApplication() {
+      document.title = 'SUBMITTED'
+      if (document.getElementById('_systemfield_name').value.trim() === '') {
+        document.getElementById('submit-error').textContent = 'Full Name is required.'
+        return
+      }
+      setTimeout(() => {
+        document.getElementById('application').remove()
+        const success = document.createElement('div')
+        success.className = 'ashby-application-form-success-container'
+        success.setAttribute('role', 'status')
+        success.textContent = 'Thanks for applying!'
+        document.body.append(success)
+      }, 300)
     }
     // Ashby replaces "Upload File" with the file name and a Replace button once a file is attached.
     document.getElementById('_systemfield_resume').addEventListener('change', (event) => {

@@ -8,6 +8,7 @@ import {
 } from '../shared/messages'
 import * as ashby from './ashby'
 import { FillBusyError, getReport, retryResume, runFill, scrollToField, trackUserEdits } from './fill'
+import { watchSubmits } from './history'
 
 const ANNOUNCE_DEBOUNCE_MS = 500
 const BUSY_MESSAGE = 'A fill is already running on this page.'
@@ -48,7 +49,8 @@ function announceForm() {
     if (count === lastCount) return
     lastCount = count
     // Fails only when the extension was reloaded under this page; the popup then asks for a page reload.
-    const message = count > 0 ? ({ type: 'formDetected', fieldCount: count } as const) : ({ type: 'formGone' } as const)
+    const message =
+      count > 0 ? ({ type: 'formDetected', fieldCount: count, jobIdHint: ashby.jobIdHint() } as const) : ({ type: 'formGone' } as const)
     sendToBackground(message).catch(() => {})
   }
   // Leaving the page (or SPA teardown) withdraws the form, so the popup never offers Fill for a page that is gone.
@@ -71,5 +73,6 @@ if (location.hostname === ashby.ASHBY_HOST) {
     return true
   })
   trackUserEdits()
+  watchSubmits()
   announceForm()
 }

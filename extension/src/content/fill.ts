@@ -1,3 +1,5 @@
+import type { RecordedResume } from '../../../frontend/src/profileModel'
+import { sha256Hex } from '../shared/hash'
 import type { FillPayload, FillReport, ReportItem, ResumeResult } from '../shared/messages'
 import * as ashby from './ashby'
 import { SYSTEM_FIELDS } from './dictionary'
@@ -51,8 +53,25 @@ interface Session {
   stopWatching: () => void
 }
 
+/** The stored version the extension attached (metadata only, never the bytes), for application history. */
+interface AttachedResume {
+  key: string
+  variantId: string
+  versionId: string
+  fileId: string
+  filename: string
+  sha256: string
+}
+
 let session: Session | null = null
 let lastReport: FillReport | null = null
+/**
+ * The page the last fill ran on (path and query: embedded boards switch jobs with `?ashby_jid=`). Ashby is a
+ * single-page app, so the script outlives a job change.
+ */
+let filledPage: string | null = null
+const currentPage = () => location.pathname + location.search
+let attached: AttachedResume | null = null
 let lastVariantId: string | null = null
 let busy = false
 
@@ -170,6 +189,10 @@ async function fillField(field: ashby.AshbyField, current: Session): Promise<{ f
       return null
     }
     owners.set(field.key, 'extension')
+    if (isResume && current.resume.ok) {
+      const { variantId, versionId, fileId, filename, sha256 } = current.resume
+      attached = { key: field.key, variantId, versionId, fileId, filename, sha256 }
+    }
     record(report, 'filled', item(field))
     setFlag(field, false)
     return isResume ? null : { field, expected: ashby.readValue(field) }
@@ -260,6 +283,8 @@ export function trackUserEdits() {
     if (!question) return
     owners.set(question.key, 'user')
     setFlag(question, false)
+    // The user picked or replaced the file: it is no longer the stored version the extension attached.
+    if (attached?.key === question.key) attached = null
   }
   for (const type of ['input', 'change']) document.addEventListener(type, onUserInput, true)
 }
@@ -268,6 +293,8 @@ export async function runFill(payload: FillPayload): Promise<FillReport> {
   if (busy) throw new FillBusyError()
   endSession()
   clearFlags()
+  if (filledPage !== currentPage()) attached = null
+  filledPage = currentPage()
   const { resume, ...data } = payload
   lastVariantId = resume.variantId
   const current: Session = {
@@ -312,4 +339,38 @@ export async function retryResume(download: (variantId: string | null) => Promis
   await exclusive(() => fillFields([field], retry))
   lastReport = report
   return report
+}
+
+// ---- Application history (used by content/history.ts) ----
+
+export const isBusy = () => busy
+
+/** True when Complicate filled the form on this page (not an earlier job in the same tab). */
+export const hasFilledHere = () => filledPage === currentPage()
+
+function resumeField(fields: ashby.AshbyField[]): HTMLInputElement | null {
+  const key = attached?.key ?? Object.keys(SYSTEM_FIELDS).find((candidate) => SYSTEM_FIELDS[candidate] === 'resume')
+  const field = fields.find((candidate) => candidate.key === key)
+  return field?.control.kind === 'file' ? field.control.element : null
+}
+
+/** A cautious answer that needs no hashing: sent first, so a page that unloads at once still leaves a record. */
+export function resumeHint(fields: ashby.AshbyField[]): RecordedResume {
+  const file = resumeField(fields)?.files?.[0]
+  return file ? { match: 'unknown', filename: file.name } : { match: 'none' }
+}
+
+/** The resume as sent: `verified` only when the attached bytes hash to the version the extension attached. */
+export async function resumeAtSubmit(fields: ashby.AshbyField[]): Promise<RecordedResume> {
+  const file = resumeField(fields)?.files?.[0]
+  if (!file) return { match: 'none' }
+  try {
+    if (attached && (await sha256Hex(await file.arrayBuffer())) === attached.sha256) {
+      const { variantId, versionId, fileId, filename, sha256 } = attached
+      return { match: 'verified', variantId, versionId, fileId, filename, sha256 }
+    }
+  } catch {
+    // Unreadable file: recorded as unknown below.
+  }
+  return { match: 'unknown', filename: file.name }
 }

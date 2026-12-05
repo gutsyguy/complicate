@@ -164,3 +164,18 @@ export async function downloadResume(services: AppServices, fileId: string): Pro
   }
   return new Blob([bytes], { type: 'application/pdf' })
 }
+
+/** The stored file differs from the one recorded as sent, so showing it would misrepresent the application. */
+export class ResumeMismatchError extends UserFacingError {
+  name = 'ResumeMismatchError'
+  constructor() {
+    super('The stored file does not match the resume that was sent, so it is not shown.')
+  }
+}
+
+/** Downloads the exact resume version an application sent, checked against the hash recorded at Submit. */
+export async function fetchVerifiedResume(services: AppServices, fileId: string, sha256: string): Promise<Blob> {
+  const blob = await downloadResume(services, fileId)
+  if ((await sha256Hex(new Uint8Array(await blob.arrayBuffer()))) !== sha256) throw new ResumeMismatchError()
+  return blob
+}

@@ -19,6 +19,8 @@ export interface Ashby {
 }
 
 interface Fixtures {
+  /** Extra operations this test may attempt (still blocked), e.g. the submit when a test presses Submit. */
+  allowedMutations: string[]
   serviceWorker: Worker
   extensionId: string
   uid: string
@@ -26,6 +28,7 @@ interface Fixtures {
 }
 
 export const test = base.extend<Fixtures>({
+  allowedMutations: [[], { option: true }],
   // Extensions need a persistent context; each test gets a fresh profile, extension and signed-out session.
   // eslint-disable-next-line no-empty-pattern
   context: async ({}, provide) => {
@@ -61,7 +64,7 @@ export const test = base.extend<Fixtures>({
   },
   // Automatic: nothing reaches the internet in any test. Ashby pages come from the recording or from test HTML,
   // every mutation is blocked and logged, and the test fails if any of them looks like a submission.
-  ashby: [async ({ context }, provide) => {
+  ashby: [async ({ context, allowedMutations }, provide) => {
     const ashby: Ashby = { mutations: [] }
     await context.route(/^https:\/\//, (route) => route.abort())
     await context.routeFromHAR(NOTION_HAR, { url: /^https:\/\//, notFound: 'fallback' })
@@ -78,7 +81,8 @@ export const test = base.extend<Fixtures>({
       return route.abort()
     })
     await provide(ashby)
-    expect(ashby.mutations.filter((operation) => !EXPECTED_MUTATIONS.has(operation)), 'unexpected requests (a submit?)').toEqual([])
+    const allowed = new Set([...EXPECTED_MUTATIONS, ...allowedMutations])
+    expect(ashby.mutations.filter((operation) => !allowed.has(operation)), 'unexpected requests (a submit?)').toEqual([])
   }, { auto: true }],
 })
 
