@@ -19,7 +19,11 @@ function SkillsEditor({ services, user, skills }: { services: AppServices; user:
       return
     }
     setInputError(null)
-    if (await action.run(() => addSkill(services, user.uid, result.skill))) setDraft('')
+    // Clear now, not after the server confirms: the chip already shows from Firestore's local cache, and a
+    // late clear would wipe whatever the user typed next. On failure, restore it unless they typed something new.
+    setDraft('')
+    const added = await action.run(() => addSkill(services, user.uid, result.skill))
+    if (!added) setDraft((current) => (current === '' ? result.skill : current))
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {

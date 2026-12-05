@@ -29,7 +29,9 @@ export function EntryList<T extends { id: string }>({
   const [editing, setEditing] = useState<Editing>({ mode: 'none' })
   const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null)
   const remove = useAction()
-  const close = () => setEditing({ mode: 'none' })
+  // Closes only the form this render opened. A save resolves when the server confirms, after the entry already
+  // shows from Firestore's local cache, so the user may have opened another form (even Edit on that same entry).
+  const close = () => setEditing((current) => (current === editing ? { mode: 'none' } : current))
 
   return (
     <div className="space-y-3">
