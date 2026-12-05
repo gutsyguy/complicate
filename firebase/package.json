@@ -1,0 +1,16 @@
+{
+  "name": "firebase-rules",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "packageManager": "pnpm@12.25.1",
+  "scripts": {
+    "test": "firebase emulators:exec --only firestore --project demo-complicate \"vitest run\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "6.0.0",
+    "firebase": "13.4.0",
+    "firebase-tools": "15.38.1",
+    "vitest": "5.1.2"
+  }
+}

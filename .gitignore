@@ -35,6 +35,15 @@
 /frontend/*.sln
 /frontend/*.sw?
 
+# Worker (Wrangler local state and local-only vars)
+/worker/node_modules
+/worker/.wrangler
+/worker/.dev.vars*
+
+# Firebase emulator
+/firebase/node_modules
+/firebase/*-debug.log
+
 # Key and credential files
 *.pem
 *.key
