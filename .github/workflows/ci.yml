@@ -9,6 +9,7 @@ on:
     # on main without blocking unrelated PRs.
     - cron: "0 6 * * 1"
 
+
 permissions:
   contents: read
 
