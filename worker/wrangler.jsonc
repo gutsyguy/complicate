@@ -5,14 +5,14 @@
   "compatibility_date": "2026-12-01",
   "observability": { "enabled": true },
   "r2_buckets": [
-    // Set to the existing bucket (the Go backend's R2_BUCKET) before deploying.
+    // The existing resumes bucket (formerly used by the Go backend).
     { "binding": "FILES", "bucket_name": "resumes", "remote": true }
   ],
   "vars": {
     // Not a secret: it only selects which Firebase project's tokens are accepted.
     "FIREBASE_PROJECT_ID": "complicated-c998e",
-    // The one browser origin allowed to call the API. Empty = none; set the deployed frontend's origin
-    // at deploy time. Local dev sets http://localhost:5173 in .dev.vars (gitignored).
-    "ALLOWED_ORIGIN": ""
+    // The one browser origin allowed to call the API. Empty = none; set the Pages origin (frontend/wrangler.jsonc),
+    // e.g. https://complicate.pages.dev, before deploying. Local dev sets http://localhost:5173 in .dev.vars (gitignored).
+    "ALLOWED_ORIGIN": "https://complicate.pages.dev"
   }
 }

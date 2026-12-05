@@ -5,12 +5,6 @@
 # Dummy values for the offline emulator e2e tests (no secrets).
 !/frontend/.env.e2e
 
-# Backend build/test artifacts and scratch files
-/backend/backend
-/backend/image.png
-/backend/*.out
-/backend/coverage.*
-
 .DS_Store
 
 # Logs
@@ -50,3 +44,6 @@
 *.pem
 *.key
 **/credentials*.json
+
+# Wrangler (Pages deploys) local state
+/frontend/.wrangler
