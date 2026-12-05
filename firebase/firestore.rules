@@ -8,10 +8,132 @@ service cloud.firestore {
         && request.auth.token.firebase.sign_in_provider == 'google.com';
     }
 
-    // Each user owns users/{uid} and everything beneath it. Anything not matched here is denied.
-    // Field validation is added with the M1 data model.
-    match /users/{uid}/{document=**} {
-      allow read, write: if isGoogleUser(uid);
+    // Month-precision dates ("2024-09"), so string comparison orders them.
+    function isMonth(value) {
+      return value is string && value.matches('^[0-9]{4}-(0[1-9]|1[0-2])$');
+    }
+
+    function isText(value, minLength, maxLength) {
+      return value is string && value.size() >= minLength && value.size() <= maxLength;
+    }
+
+    // Empty means unset; otherwise only https links are stored.
+    function isOptionalHttpsUrl(value) {
+      return value == '' || (isText(value, 9, 300) && value.matches('^https://.+'));
+    }
+
+    function isPersonal(p) {
+      return p is map
+        && p.keys().hasOnly(['firstName', 'lastName', 'preferredName', 'email', 'phone',
+                             'city', 'region', 'country', 'linkedinUrl', 'githubUrl', 'websiteUrl'])
+        && isText(p.get('firstName', ''), 0, 60)
+        && isText(p.get('lastName', ''), 0, 60)
+        && isText(p.get('preferredName', ''), 0, 60)
+        && isText(p.get('email', ''), 0, 254)
+        && isText(p.get('phone', ''), 0, 30)
+        && isText(p.get('city', ''), 0, 100)
+        && isText(p.get('region', ''), 0, 100)
+        && isText(p.get('country', ''), 0, 100)
+        && isOptionalHttpsUrl(p.get('linkedinUrl', ''))
+        && isOptionalHttpsUrl(p.get('githubUrl', ''))
+        && isOptionalHttpsUrl(p.get('websiteUrl', ''));
+    }
+
+    // Element lengths are checked by the client; rules cap the count.
+    function isSkills(skills) {
+      return skills is list && skills.size() <= 100;
+    }
+
+    // Every top-level key is optional: the document is created by whichever section saves first.
+    function isProfile(d) {
+      return d.keys().hasOnly(['personal', 'skills', 'defaultResumeId'])
+        && (!('personal' in d) || isPersonal(d.personal))
+        && (!('skills' in d) || isSkills(d.skills))
+        && (!('defaultResumeId' in d) || d.defaultResumeId == null || isText(d.defaultResumeId, 1, 128));
+    }
+
+    function isExperience(d) {
+      return d.keys().hasAll(['title', 'company', 'location', 'employmentType', 'startDate',
+                              'endDate', 'current', 'description', 'createdAt'])
+        && d.keys().hasOnly(['title', 'company', 'location', 'employmentType', 'startDate',
+                             'endDate', 'current', 'description', 'createdAt'])
+        && isText(d.title, 1, 100)
+        && isText(d.company, 1, 100)
+        && isText(d.location, 0, 100)
+        && d.employmentType in ['full_time', 'part_time', 'internship', 'contract', 'freelance', 'self_employed']
+        && isMonth(d.startDate)
+        && (d.endDate == null || isMonth(d.endDate))
+        && d.current is bool
+        && isText(d.description, 0, 5000)
+        && d.createdAt is timestamp;
+    }
+
+    function isEducation(d) {
+      return d.keys().hasAll(['school', 'major', 'degree', 'gpa', 'startDate', 'endDate', 'createdAt'])
+        && d.keys().hasOnly(['school', 'major', 'degree', 'gpa', 'startDate', 'endDate', 'createdAt'])
+        && isText(d.school, 1, 100)
+        && isText(d.major, 1, 100)
+        && d.degree in ['high_school', 'associate', 'bachelor', 'master', 'doctorate', 'bootcamp', 'certificate', 'other']
+        && (d.gpa == null || (d.gpa is number && d.gpa >= 0 && d.gpa <= 10))
+        && isMonth(d.startDate)
+        && isMonth(d.endDate)
+        && d.createdAt is timestamp;
+    }
+
+    function isVariant(d) {
+      return d.keys().hasAll(['name', 'archived', 'createdAt'])
+        && d.keys().hasOnly(['name', 'archived', 'createdAt'])
+        && isText(d.name, 1, 60)
+        && d.archived is bool
+        && d.createdAt is timestamp;
+    }
+
+    // The file id is the version id plus ".pdf", matching the Worker's object key.
+    function isNewVersion(d, versionId) {
+      return d.keys().hasAll(['fileId', 'filename', 'sha256', 'size', 'uploadedAt', 'archived'])
+        && d.keys().hasOnly(['fileId', 'filename', 'sha256', 'size', 'uploadedAt', 'archived'])
+        && versionId.matches('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+        && d.fileId == versionId + '.pdf'
+        && isText(d.filename, 1, 200)
+        && d.sha256 is string && d.sha256.matches('^[0-9a-f]{64}$')
+        && d.size is int && d.size > 0
+        && d.uploadedAt == request.time
+        && d.archived == false;
+    }
+
+    function onlyChanges(fields) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields);
+    }
+
+    // Each user owns users/{uid} and the collections below. Anything not matched here is denied.
+    match /users/{uid} {
+      allow read: if isGoogleUser(uid);
+      allow create, update: if isGoogleUser(uid) && isProfile(request.resource.data);
+
+      match /experiences/{id} {
+        allow read, delete: if isGoogleUser(uid);
+        allow create, update: if isGoogleUser(uid) && isExperience(request.resource.data);
+      }
+
+      match /education/{id} {
+        allow read, delete: if isGoogleUser(uid);
+        allow create, update: if isGoogleUser(uid) && isEducation(request.resource.data);
+      }
+
+      // Resume variants and versions are archived, never deleted: applications will reference them.
+      match /resumes/{variantId} {
+        allow read: if isGoogleUser(uid);
+        allow create: if isGoogleUser(uid) && isVariant(request.resource.data);
+        allow update: if isGoogleUser(uid) && isVariant(request.resource.data)
+          && onlyChanges(['name', 'archived']);
+
+        match /versions/{versionId} {
+          allow read: if isGoogleUser(uid);
+          allow create: if isGoogleUser(uid) && isNewVersion(request.resource.data, versionId);
+          allow update: if isGoogleUser(uid) && onlyChanges(['archived'])
+            && request.resource.data.archived is bool;
+        }
+      }
     }
   }
 }
