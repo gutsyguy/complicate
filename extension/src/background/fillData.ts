@@ -11,6 +11,7 @@ import {
   resumesPath,
   versionsPath,
 } from '../../../frontend/src/profileModel'
+import { sha256Hex } from '../shared/hash'
 import type { FillPayload, ResumeResult, VariantOption } from '../shared/messages'
 import { workerGet } from './auth'
 import { UserFacingError } from './errors'
@@ -28,6 +29,7 @@ interface StoredVariant {
   archived: boolean
 }
 interface StoredVersion {
+  id: string
   fileId: string
   filename: string
   sha256: string
@@ -75,7 +77,9 @@ export async function loadFillData(uid: string, variantId: string | null): Promi
 async function newestVersion(uid: string, variantId: string): Promise<StoredVersion | null> {
   // Filtered and sorted here rather than in a query, which would need a composite index.
   const versions = await getDocs(collection(getServices().db, versionsPath(uid, variantId)))
-  const usable = versions.docs.map((d) => d.data() as StoredVersion).filter((version) => !version.archived)
+  const usable = versions.docs
+    .map((d) => ({ ...(d.data() as Omit<StoredVersion, 'id'>), id: d.id }))
+    .filter((version) => !version.archived)
   usable.sort((a, b) => (b.uploadedAt?.toMillis() ?? 0) - (a.uploadedAt?.toMillis() ?? 0))
   return usable[0] ?? null
 }
@@ -91,11 +95,6 @@ export async function listVariants(uid: string): Promise<VariantOption[]> {
       usable: (await newestVersion(uid, d.id)) !== null,
     })),
   )
-}
-
-async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
-  return [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
 function toBase64(bytes: ArrayBuffer): string {
@@ -127,7 +126,16 @@ export async function loadResume(uid: string, variantId: string | null): Promise
     if ((await sha256Hex(bytes)) !== version.sha256) {
       return { ok: false, variantId, reason: 'The downloaded resume did not match the stored file, so it was not attached.' }
     }
-    return { ok: true, variantId, filename: version.filename, contentType: contentTypeFor(version.fileId), base64: toBase64(bytes) }
+    return {
+      ok: true,
+      variantId,
+      versionId: version.id,
+      fileId: version.fileId,
+      sha256: version.sha256,
+      filename: version.filename,
+      contentType: contentTypeFor(version.fileId),
+      base64: toBase64(bytes),
+    }
   } catch (err) {
     // Signed out or offline say so; anything else stays generic.
     return { ok: false, variantId, reason: err instanceof UserFacingError ? err.message : 'The resume could not be downloaded.' }

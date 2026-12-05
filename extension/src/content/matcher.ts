@@ -163,6 +163,37 @@ function matchLegal(normalizedLabel: string, field: FieldInfo, { data, jobCountr
   return null
 }
 
+// ---- Recording answers (application history) ----
+
+/** Text answers whose values may be kept in history; pronouns are treated as sensitive. */
+const RECORDABLE_TEXT_KEYS: ReadonlySet<TextAnswerKey> = new Set(
+  (Object.keys(TEXT_LABELS) as TextAnswerKey[]).filter((key) => key !== 'pronouns'),
+)
+
+const SELF_ID_KEYS: ReadonlySet<string> = new Set(Object.keys(SELF_ID_LABELS))
+
+const isLegalLabel = (normalizedLabel: string) => LEGAL_PATTERNS.some(({ pattern }) => pattern.test(normalizedLabel))
+
+/**
+ * How a question's answer may be recorded at Submit, in matchField's order, without profile data:
+ * `known` keeps the value, `sensitive` (eligibility, self-ID, pronouns) keeps only filled or declined, and
+ * `unknown` (anything the dictionary doesn't recognize, and the resume) keeps only whether it was answered.
+ */
+export function answerCategory(field: FieldInfo): 'known' | 'sensitive' | 'unknown' {
+  const system = SYSTEM_FIELDS[field.key]
+  if (system === 'resume') return 'unknown'
+  if (system === 'location') return 'known'
+  if (system && SELF_ID_KEYS.has(system)) return 'sensitive'
+  if (system) return RECORDABLE_TEXT_KEYS.has(system as TextAnswerKey) ? 'known' : 'sensitive'
+
+  const label = normalizeText(field.label)
+  if (isLegalLabel(label) || SELF_ID_KEYS_BY_LABEL.has(label)) return 'sensitive'
+  if (LOCATION_LABEL_SET.has(label)) return 'known'
+  const textKey = TEXT_KEYS_BY_LABEL.get(label)
+  if (textKey) return RECORDABLE_TEXT_KEYS.has(textKey) ? 'known' : 'sensitive'
+  return 'unknown'
+}
+
 // ---- Entry point ----
 
 /** Decides what goes into one field. Exact matches only: anything else is left empty for the user. */

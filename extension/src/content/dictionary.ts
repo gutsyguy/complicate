@@ -76,7 +76,7 @@ export const SELF_ID_LABELS: Record<SelfIdKey, string[]> = {
   disability: ['disability status', 'disability'],
 }
 
-const DECLINE_OPTIONS = [
+export const DECLINE_OPTIONS = [
   'decline to self identify',
   'i decline to self identify',
   'decline to answer',

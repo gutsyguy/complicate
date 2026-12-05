@@ -39,6 +39,29 @@ function ReportList({ title, items, className, onSelect }: { title: string; item
   )
 }
 
+const applicationsText = (count: number) => `${count} application${count === 1 ? '' : 's'}`
+
+/** Applications recorded but not yet saved to the account; never silent about ones that can't be saved. */
+function UnsyncedNote({ pending, failed, full }: { pending: number; failed: number; full: boolean }) {
+  const total = pending + failed
+  if (total === 0 && !full) return null
+  return (
+    <p role="status" className={failed > 0 || full ? 'notice' : 'muted'}>
+      {applicationsText(total)} not synced yet.
+      {failed > 0 && ` ${applicationsText(failed)} couldn't be saved.`}
+      {full && ' New applications are not being recorded until these sync.'}
+      {failed > 0 && OPTIONS_URL && (
+        <>
+          {' '}
+          <a href={`${OPTIONS_URL}#applications`} target="_blank" rel="noreferrer">
+            See Applications
+          </a>
+        </>
+      )}
+    </p>
+  )
+}
+
 export function Popup() {
   const [tabId, setTabId] = useState<number | null>(null)
   const [state, setState] = useState<PopupState | null>(null)
@@ -147,6 +170,12 @@ export function Popup() {
           {state.target ? (
             <>
               <p className="muted">Application form found on {new URL(state.target.origin).hostname}.</p>
+              {state.previousApplication && (
+                <p role="status" className="notice">
+                  {state.previousApplication.status === 'submitted' ? 'You applied to this job on ' : 'You started an application to this job on '}
+                  {new Date(state.previousApplication.clickedAt).toLocaleDateString()}.
+                </p>
+              )}
               <button type="button" className="primary" onClick={fill} disabled={pending !== null}>
                 {pending === 'fill' ? 'Filling…' : 'Fill'}
               </button>
@@ -170,6 +199,8 @@ export function Popup() {
           )}
         </>
       )}
+
+      {state?.signedIn && <UnsyncedNote {...state.unsynced} />}
 
       {error && (
         <p role="alert" className="alert">

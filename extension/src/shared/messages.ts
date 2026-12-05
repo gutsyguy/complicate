@@ -1,7 +1,10 @@
 import type {
+  ApplicationStatus,
   EligibilityInput,
   PersonalInfo,
   Preferences,
+  RecordedAnswer,
+  RecordedResume,
   SelfId,
 } from '../../../frontend/src/profileModel'
 
@@ -19,7 +22,17 @@ export interface FillPayload {
 }
 
 export type ResumeResult =
-  | { ok: true; variantId: string; filename: string; contentType: string; base64: string }
+  | {
+      ok: true
+      variantId: string
+      /** The stored version sent, so application history can name it. */
+      versionId: string
+      fileId: string
+      sha256: string
+      filename: string
+      contentType: string
+      base64: string
+    }
   | { ok: false; variantId: string | null; reason: string }
 
 /** One line of the fill report. Labels only: answers are never included. */
@@ -51,6 +64,18 @@ export interface FillTarget {
   fieldCount: number
 }
 
+/** What the page looked like when the user pressed Submit (sensitive values already reduced in the page). */
+export interface SubmitSnapshot {
+  company: string
+  role: string
+  description: string
+  jobIdHint: string | null
+  /** Milliseconds since the epoch. */
+  clickedAt: number
+  answers: RecordedAnswer[]
+  resume: RecordedResume
+}
+
 export type PopupState =
   | { signedIn: false }
   | {
@@ -59,6 +84,11 @@ export type PopupState =
       variants: VariantOption[]
       selectedVariantId: string | null
       target: FillTarget | null
+      /** An earlier application to the job on this page; a warning, never a block. */
+      previousApplication: { status: ApplicationStatus; clickedAt: number } | null
+      /** Applications recorded but not yet saved to the account. */
+      /** `full`: new Submits are refused until some of these sync. */
+      unsynced: { pending: number; failed: number; full: boolean }
     }
 
 /** Error results carry a fixed user-facing message (see background/errors.ts); raw errors never cross. */
@@ -81,9 +111,11 @@ export type BackgroundRequest =
   | { type: 'signIn' }
   | { type: 'signOut' }
   | { type: 'fill'; tabId: number; variantId: string | null }
-  | { type: 'formDetected'; fieldCount: number }
+  | { type: 'formDetected'; fieldCount: number; jobIdHint?: string | null }
   | { type: 'formGone' }
   | { type: 'downloadResume'; variantId: string | null }
+  | { type: 'recordSubmit'; submit: SubmitSnapshot }
+  | { type: 'submitConfirmed' }
 
 /** Sent to a content script (from the popup or the service worker). */
 export type ContentRequest =
@@ -93,7 +125,7 @@ export type ContentRequest =
   | { type: 'retryResume' }
 
 const BACKGROUND_REQUEST_TYPES: ReadonlySet<string> = new Set<BackgroundRequest['type']>([
-  'getState', 'signIn', 'signOut', 'fill', 'formDetected', 'formGone', 'downloadResume',
+  'getState', 'signIn', 'signOut', 'fill', 'formDetected', 'formGone', 'downloadResume', 'recordSubmit', 'submitConfirmed',
 ])
 const CONTENT_REQUEST_TYPES: ReadonlySet<string> = new Set<ContentRequest['type']>(['fill', 'getReport', 'scrollTo', 'retryResume'])
 
@@ -118,6 +150,8 @@ export interface BackgroundResponses {
   formDetected: null
   formGone: null
   downloadResume: Result<ResumeResult>
+  recordSubmit: Result<null>
+  submitConfirmed: null
 }
 
 export interface ContentResponses {

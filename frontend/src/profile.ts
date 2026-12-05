@@ -9,11 +9,15 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  writeBatch,
 } from 'firebase/firestore'
 import type { PreparedUpload } from './api'
 import { SaveTimeoutError } from './errors'
 import type { AppServices } from './firebase'
 import {
+  type Application,
+  applicationsPath,
+  attemptsPath,
   educationPath,
   type EducationInput,
   eligibilityPath,
@@ -157,4 +161,23 @@ export async function addVersion(
 
 export function setVersionArchived(services: AppServices, uid: string, variantId: string, versionId: string, archived: boolean) {
   return withTimeout(updateDoc(doc(services.db, versionsPath(uid, variantId), versionId), { archived }))
+}
+
+/**
+ * The user's answer for an attempt Ashby never confirmed. The rules allow it only while the attempt is
+ * unresolved, so it can't overwrite a confirmation that arrived meanwhile (the error is shown instead).
+ */
+export function resolveAttempt(
+  services: AppServices,
+  uid: string,
+  application: Application,
+  attemptId: string,
+  status: 'submitted' | 'not_submitted',
+) {
+  const batch = writeBatch(services.db)
+  batch.update(doc(services.db, attemptsPath(uid, application.id), attemptId), { status, confirmedBy: 'user' })
+  if (application.latest.attemptId === attemptId) {
+    batch.update(doc(services.db, applicationsPath(uid), application.id), { 'latest.status': status })
+  }
+  return withTimeout(batch.commit())
 }

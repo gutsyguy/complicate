@@ -45,28 +45,36 @@ async function stubWorker(page: Page): Promise<WorkerStub> {
   return stub
 }
 
-/** Signs in through the Auth emulator as a fresh Google user, so tests never share data. */
-async function signIn(page: Page, testId: string) {
+/** Signs in through the Auth emulator as a fresh Google user, so tests never share data. Returns the uid. */
+async function signIn(page: Page, testId: string): Promise<string> {
   await page.goto('/')
   await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible()
   const email = `${testId}-${Date.now()}@example.com`
-  await page.evaluate((address) => (window as unknown as { e2eSignIn: (e: string) => Promise<unknown> }).e2eSignIn(address), email)
+  const uid = await page.evaluate(
+    async (address) =>
+      (await (window as unknown as { e2eSignIn: (e: string) => Promise<{ user: { uid: string } }> }).e2eSignIn(address)).user.uid,
+    email,
+  )
   await expect(page.getByText(`Signed in as ${email}`)).toBeVisible()
+  return uid
 }
 
 // `provide` is Playwright's fixture callback (named `use` in its docs; renamed so the React hooks lint rule ignores it).
-export const test = base.extend<{ worker: WorkerStub; signedIn: void }>({
+export const test = base.extend<{ worker: WorkerStub; signedIn: string; uid: string }>({
   worker: async ({ page }, provide) => {
     await provide(await stubWorker(page))
   },
   // Automatic: every test starts signed in as its own user.
   signedIn: [
     async ({ page }, provide, testInfo) => {
-      await signIn(page, testInfo.titlePath.join('-').replace(/[^a-z0-9]+/gi, '-').toLowerCase().slice(0, 40))
-      await provide()
+      await provide(await signIn(page, testInfo.titlePath.join('-').replace(/[^a-z0-9]+/gi, '-').toLowerCase().slice(0, 40)))
     },
     { auto: true },
   ],
+  /** The signed-in test user's uid, for seeding data the app only reads. */
+  uid: async ({ signedIn }, provide) => {
+    await provide(signedIn)
+  },
 })
 
 export { expect }

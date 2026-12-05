@@ -73,3 +73,40 @@ export async function seedUser(uid: string, options: SeedOptions = {}): Promise<
   }
   return variantId
 }
+
+// ---- Reading back what the extension wrote (application history) ----
+
+export type Decoded = string | number | boolean | null | Decoded[] | { [key: string]: Decoded }
+
+interface RestValue {
+  nullValue?: null
+  stringValue?: string
+  booleanValue?: boolean
+  integerValue?: string
+  doubleValue?: number
+  timestampValue?: string
+  arrayValue?: { values?: RestValue[] }
+  mapValue?: { fields?: Record<string, RestValue> }
+}
+
+function decode(value: RestValue): Decoded {
+  if (value.stringValue !== undefined) return value.stringValue
+  if (value.booleanValue !== undefined) return value.booleanValue
+  if (value.integerValue !== undefined) return Number(value.integerValue)
+  if (value.doubleValue !== undefined) return value.doubleValue
+  if (value.timestampValue !== undefined) return value.timestampValue
+  if (value.arrayValue) return (value.arrayValue.values ?? []).map(decode)
+  if (value.mapValue) return decodeFields(value.mapValue.fields ?? {})
+  return null
+}
+
+const decodeFields = (fields: Record<string, RestValue>) =>
+  Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, decode(value)])) as Record<string, Decoded>
+
+/** Every document in a collection, by id (empty when there are none). */
+export async function listDocuments(path: string): Promise<Record<string, Record<string, Decoded>>> {
+  const response = await fetch(`${DOCUMENTS_URL}/${path}`, { headers: { Authorization: 'Bearer owner' } })
+  if (!response.ok) throw new Error(`Listing ${path} failed: ${response.status}`)
+  const body = (await response.json()) as { documents?: { name: string; fields?: Record<string, RestValue> }[] }
+  return Object.fromEntries((body.documents ?? []).map((d) => [d.name.split('/').pop() ?? '', decodeFields(d.fields ?? {})]))
+}

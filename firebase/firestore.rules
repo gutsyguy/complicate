@@ -130,6 +130,69 @@ service cloud.firestore {
         && d.archived == false;
     }
 
+    // ---- Application history (M5); limits mirror profileModel.ts ----
+
+    function isUuid(value) {
+      return value is string && value.matches('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
+    }
+
+    function isJobKeyPart(value) {
+      return value is string && value.matches('^[A-Za-z0-9-]{1,100}$');
+    }
+
+    function isStatus(value) {
+      return value in ['needs_confirmation', 'submitted', 'not_submitted'];
+    }
+
+    function isApplication(d, applicationId) {
+      return d.keys().hasAll(['ats', 'companySlug', 'jobId', 'company', 'role', 'jobUrl', 'description', 'latest'])
+        && d.keys().hasOnly(['ats', 'companySlug', 'jobId', 'company', 'role', 'jobUrl', 'description', 'latest'])
+        && d.ats in ['ashby', 'greenhouse', 'lever']
+        && isJobKeyPart(d.companySlug)
+        && isJobKeyPart(d.jobId)
+        && applicationId == d.ats + '_' + d.companySlug + '_' + d.jobId
+        && isText(d.company, 0, 200)
+        && isText(d.role, 0, 300)
+        && (d.jobUrl == '' || (isText(d.jobUrl, 9, 500) && d.jobUrl.matches('^https://.+')))
+        && isText(d.description, 0, 20000)
+        && d.latest is map
+        && d.latest.keys().hasAll(['attemptId', 'status', 'clickedAt'])
+        && d.latest.keys().hasOnly(['attemptId', 'status', 'clickedAt'])
+        && isUuid(d.latest.attemptId)
+        && isStatus(d.latest.status)
+        && d.latest.clickedAt is timestamp;
+    }
+
+    function isRecordedResume(r) {
+      return r is map && (
+        r.get('match', '') == 'verified'
+          ? r.keys().hasAll(['match', 'variantId', 'versionId', 'fileId', 'filename', 'sha256'])
+            && r.keys().hasOnly(['match', 'variantId', 'versionId', 'fileId', 'filename', 'sha256'])
+            && isText(r.variantId, 1, 128)
+            && isText(r.versionId, 1, 128)
+            && isText(r.fileId, 5, 200) && r.fileId.matches('.*[.]pdf$')
+            && isText(r.filename, 1, 200)
+            && r.sha256 is string && r.sha256.matches('^[0-9a-f]{64}$')
+        : r.get('match', '') == 'unknown'
+          ? r.keys().hasAll(['match', 'filename']) && r.keys().hasOnly(['match', 'filename'])
+            && isText(r.filename, 0, 200)
+        : r.keys().hasOnly(['match']) && r.get('match', '') == 'none');
+    }
+
+    // clickedAt is the client's click time (a queued write may land much later), so it is not compared
+    // with request.time. Answer elements are checked by the client; rules cap the count.
+    function isAttempt(d, attemptId) {
+      return isUuid(attemptId)
+        && d.keys().hasAll(['status', 'confirmedBy', 'clickedAt', 'resume', 'answers'])
+        && d.keys().hasOnly(['status', 'confirmedBy', 'clickedAt', 'resume', 'answers'])
+        && isStatus(d.status)
+        && d.confirmedBy in [null, 'ats', 'user']
+        && ((d.status == 'needs_confirmation') == (d.confirmedBy == null))
+        && d.clickedAt is timestamp
+        && isRecordedResume(d.resume)
+        && d.answers is list && d.answers.size() <= 100;
+    }
+
     function onlyChanges(fields) {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields);
     }
@@ -166,6 +229,24 @@ service cloud.firestore {
           allow create: if isGoogleUser(uid) && isNewVersion(request.resource.data, versionId);
           allow update: if isGoogleUser(uid) && onlyChanges(['archived'])
             && request.resource.data.archived is bool;
+        }
+      }
+
+      // Application history: never deleted (M6's account deletion uses admin access).
+      match /applications/{applicationId} {
+        allow read: if isGoogleUser(uid);
+        allow create, update: if isGoogleUser(uid) && isApplication(request.resource.data, applicationId);
+
+        match /attempts/{attemptId} {
+          allow read: if isGoogleUser(uid);
+          // Recorded at the Submit click; already confirmed only when Ashby's confirmation arrived before the sync.
+          allow create: if isGoogleUser(uid) && isAttempt(request.resource.data, attemptId)
+            && request.resource.data.confirmedBy in [null, 'ats'];
+          // Only an unresolved attempt changes (a re-click's final answers, Ashby's confirmation or the
+          // user's answer); once resolved it is final.
+          allow update: if isGoogleUser(uid) && isAttempt(request.resource.data, attemptId)
+            && resource.data.status == 'needs_confirmation'
+            && request.resource.data.clickedAt == resource.data.clickedAt;
         }
       }
     }
