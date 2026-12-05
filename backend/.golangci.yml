@@ -1,0 +1,14 @@
+# golangci-lint v2 config. Kept minimal on purpose: the "standard" linter set
+# (errcheck, govet, ineffassign, staticcheck, unused) plus gofmt formatting.
+version: "2"
+
+linters:
+  default: standard
+  exclusions:
+    # Ignore conventional unchecked errors such as `defer f.Close()`.
+    presets:
+      - std-error-handling
+
+formatters:
+  enable:
+    - gofmt
