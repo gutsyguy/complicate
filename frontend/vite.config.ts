@@ -8,4 +8,7 @@ export default defineConfig({
     react(),
     babel({ presets: [reactCompilerPreset()] })
   ],
+  // A fixed origin: it must match the Worker's ALLOWED_ORIGIN and Firebase's authorized domains,
+  // so fail instead of silently moving to another port.
+  server: { host: 'localhost', port: 5173, strictPort: true },
 })

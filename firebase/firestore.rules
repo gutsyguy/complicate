@@ -1,0 +1,17 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Only Google sign-in is offered; tokens from any other provider are refused.
+    function isGoogleUser(uid) {
+      return request.auth != null
+        && request.auth.uid == uid
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+
+    // Each user owns users/{uid} and everything beneath it. Anything not matched here is denied.
+    // Field validation is added with the M1 data model.
+    match /users/{uid}/{document=**} {
+      allow read, write: if isGoogleUser(uid);
+    }
+  }
+}
