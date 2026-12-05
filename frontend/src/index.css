@@ -1,20 +1,50 @@
-:root {
-  font: 16px/1.5 system-ui, 'Segoe UI', Roboto, sans-serif;
-  color-scheme: light dark;
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    color-scheme: light dark;
+  }
+
+  body {
+    @apply bg-slate-50 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100;
+  }
 }
 
-main {
-  max-width: 40rem;
-  margin: 3rem auto;
-  padding: 0 1rem;
-}
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium
+      hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500
+      disabled:cursor-not-allowed disabled:opacity-50
+      dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700;
+  }
 
-[role='alert'] {
-  color: #b3261e;
-}
+  .btn-primary {
+    @apply border-transparent bg-indigo-600 text-white hover:bg-indigo-500 dark:bg-indigo-500 dark:hover:bg-indigo-400;
+  }
 
-@media (prefers-color-scheme: dark) {
-  [role='alert'] {
-    color: #f2b8b5;
+  .btn-danger {
+    @apply text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950;
+  }
+
+  .input {
+    @apply w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm
+      focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40
+      disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900;
+  }
+
+  .label {
+    @apply mb-1 block text-sm font-medium;
+  }
+
+  .card {
+    @apply rounded-lg border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full bg-indigo-50 px-3 py-1 text-sm text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200;
+  }
+
+  .alert {
+    @apply text-sm text-red-700 dark:text-red-300;
   }
 }

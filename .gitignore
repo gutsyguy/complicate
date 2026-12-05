@@ -2,6 +2,8 @@
 **/.secrets*.env*
 **/.env*
 !**/.env.example
+# Dummy values for the offline emulator e2e tests (no secrets).
+!/frontend/.env.e2e
 
 # Backend build/test artifacts and scratch files
 /backend/backend
