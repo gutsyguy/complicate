@@ -1,0 +1,98 @@
+<!doctype html>
+<!-- A small form using Ashby's markup and class names (as observed on live forms), for cases the recorded
+     Notion form doesn't have. The submit button records a click in the page title; tests assert it never happens. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Edge cases</title>
+  <script type="application/ld+json">
+    {"@type": "JobPosting", "jobLocation": {"@type": "Place", "address": {"addressCountry": "United States"}},
+     "applicantLocationRequirements": {"@type": "Country", "name": "United States"}}
+  </script>
+  <style>body { font: 14px sans-serif; } .ashby-application-form-field-entry, fieldset { margin: 12px 0; }</style>
+</head>
+<body>
+  <div class="ashby-application-form-container">
+    <div class="ashby-application-form-field-entry">
+      <label class="ashby-application-form-question-title _required_e2e" for="_systemfield_name">Full Name</label>
+      <input id="_systemfield_name" name="_systemfield_name" type="text">
+    </div>
+    <div class="ashby-application-form-field-entry">
+      <label class="ashby-application-form-question-title _required_e2e" for="_systemfield_email">Email</label>
+      <input id="_systemfield_email" name="_systemfield_email" type="email">
+    </div>
+    <div class="ashby-application-form-field-entry" id="resume-entry">
+      <label class="ashby-application-form-question-title _required_e2e" for="_systemfield_resume">Resume</label>
+      <input id="_systemfield_resume" type="file" style="opacity: 0; width: 1px; height: 1px">
+      <span id="resume-status"><button type="button">Upload File</button></span>
+    </div>
+    <!-- A honeypot: present in the DOM, but off-page. Bots fill it; the extension must not. -->
+    <div class="ashby-application-form-field-entry" style="position: absolute; left: -10000px">
+      <label class="ashby-application-form-question-title _required_e2e" for="honeypot">Email</label>
+      <input id="honeypot" type="text">
+    </div>
+    <!-- Another honeypot: the question is visible, but its input is hidden. -->
+    <div class="ashby-application-form-field-entry">
+      <label class="ashby-application-form-question-title" for="hidden-input">Phone</label>
+      <input id="hidden-input" type="tel" style="display: none">
+    </div>
+    <div class="ashby-application-form-field-entry" id="authorized-entry">
+      <label class="ashby-application-form-question-title _required_e2e" for="authorized">Are you legally authorized to work in the United States?</label>
+      <div class="ashby-application-form-input-yesno">
+        <button class="ashby-application-form-input-yesno-option" aria-pressed="false">Yes</button>
+        <button class="ashby-application-form-input-yesno-option" aria-pressed="false">No</button>
+      </div>
+    </div>
+    <div class="ashby-application-form-field-entry">
+      <label class="ashby-application-form-question-title _required_e2e" for="negated">Are you not legally authorized to work in the United States?</label>
+      <div class="ashby-application-form-input-yesno">
+        <button class="ashby-application-form-input-yesno-option" aria-pressed="false">Yes</button>
+        <button class="ashby-application-form-input-yesno-option" aria-pressed="false">No</button>
+      </div>
+    </div>
+    <div class="ashby-application-form-field-entry">
+      <label class="ashby-application-form-question-title _required_e2e" for="two-countries">Are you legally authorized to work in the United States or Canada?</label>
+      <div class="ashby-application-form-input-yesno">
+        <button class="ashby-application-form-input-yesno-option" aria-pressed="false">Yes</button>
+        <button class="ashby-application-form-input-yesno-option" aria-pressed="false">No</button>
+      </div>
+    </div>
+    <div class="ashby-application-form-field-entry">
+      <label class="ashby-application-form-question-title _required_e2e" for="germany">Are you legally authorized to work in Germany?</label>
+      <div class="ashby-application-form-input-yesno">
+        <button class="ashby-application-form-input-yesno-option" aria-pressed="false">Yes</button>
+        <button class="ashby-application-form-input-yesno-option" aria-pressed="false">No</button>
+      </div>
+    </div>
+    <fieldset class="ashby-application-form-input-radio-group">
+      <label class="ashby-application-form-question-title" for="_systemfield_eeoc_race">Race</label>
+      <div><input type="radio" name="race" id="race-0"><label for="race-0">Hispanic or Latino</label></div>
+      <div><input type="radio" name="race" id="race-1"><label for="race-1">White (Not Hispanic or Latino)</label></div>
+      <div><input type="radio" name="race" id="race-2"><label for="race-2">Decline to self-identify</label></div>
+    </fieldset>
+  </div>
+  <button class="ashby-application-form-submit-button" onclick="document.title = 'SUBMITTED'">Submit Application</button>
+  <script>
+    // Yes/no buttons behave like Ashby's: aria-pressed marks the choice.
+    for (const button of document.querySelectorAll('.ashby-application-form-input-yesno-option')) {
+      button.addEventListener('click', () => {
+        for (const other of button.parentElement.children) other.setAttribute('aria-pressed', String(other === button))
+        if (button.closest('#authorized-entry') && button.textContent === 'Yes') revealConditionalQuestion()
+      })
+    }
+    // A conditional question that only appears once "authorized" is answered Yes, as Ashby does.
+    function revealConditionalQuestion() {
+      if (document.getElementById('conditional')) return
+      const entry = document.createElement('div')
+      entry.className = 'ashby-application-form-field-entry'
+      entry.innerHTML = '<label class="ashby-application-form-question-title _required_e2e" for="conditional">LinkedIn Profile</label><input id="conditional" type="text">'
+      setTimeout(() => document.getElementById('authorized-entry').after(entry), 200)
+    }
+    // Ashby replaces "Upload File" with the file name and a Replace button once a file is attached.
+    document.getElementById('_systemfield_resume').addEventListener('change', (event) => {
+      const file = event.target.files[0]
+      if (file) document.getElementById('resume-status').innerHTML = `<span>${file.name}</span><button type="button">Replace</button>`
+    })
+  </script>
+</body>
+</html>

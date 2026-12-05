@@ -1,0 +1,129 @@
+{
+  "data": {
+    "result": {
+      "suggestions": [
+        {
+          "name": "San Francisco, California, United States",
+          "geoLocationPath": [
+            {
+              "name": "United States",
+              "type": "Country",
+              "providerLocationId": "united_states",
+              "__typename": "GeoLocation"
+            },
+            {
+              "name": "California",
+              "type": "Region",
+              "providerLocationId": "united_states/california",
+              "__typename": "GeoLocation"
+            },
+            {
+              "name": "San Francisco",
+              "type": "City",
+              "providerLocationId": "united_states/california/san_francisco",
+              "__typename": "GeoLocation"
+            }
+          ],
+          "__typename": "AutocompleteLocation"
+        },
+        {
+          "name": "San Francisco Bay Area, California, United States",
+          "geoLocationPath": [
+            {
+              "name": "United States",
+              "type": "Country",
+              "providerLocationId": "united_states",
+              "__typename": "GeoLocation"
+            },
+            {
+              "name": "California",
+              "type": "Region",
+              "providerLocationId": "united_states/california",
+              "__typename": "GeoLocation"
+            },
+            {
+              "name": "San Francisco Bay Area",
+              "type": "City",
+              "providerLocationId": "united_states/california/san_francisco bay area",
+              "__typename": "GeoLocation"
+            }
+          ],
+          "__typename": "AutocompleteLocation"
+        },
+        {
+          "name": "San Francisco de Macorís, Duarte, Dominican Republic",
+          "geoLocationPath": [
+            {
+              "name": "Dominican Republic",
+              "type": "Country",
+              "providerLocationId": "dominican_republic",
+              "__typename": "GeoLocation"
+            },
+            {
+              "name": "Duarte",
+              "type": "Region",
+              "providerLocationId": "dominican_republic/duarte",
+              "__typename": "GeoLocation"
+            },
+            {
+              "name": "San Francisco de Macorís",
+              "type": "City",
+              "providerLocationId": "dominican_republic/duarte/san_francisco de macorís",
+              "__typename": "GeoLocation"
+            }
+          ],
+          "__typename": "AutocompleteLocation"
+        },
+        {
+          "name": "San Francisco, Córdoba, Argentina",
+          "geoLocationPath": [
+            {
+              "name": "Argentina",
+              "type": "Country",
+              "providerLocationId": "argentina",
+              "__typename": "GeoLocation"
+            },
+            {
+              "name": "Córdoba",
+              "type": "Region",
+              "providerLocationId": "argentina/córdoba",
+              "__typename": "GeoLocation"
+            },
+            {
+              "name": "San Francisco",
+              "type": "City",
+              "providerLocationId": "argentina/córdoba/san_francisco",
+              "__typename": "GeoLocation"
+            }
+          ],
+          "__typename": "AutocompleteLocation"
+        },
+        {
+          "name": "Coacalco, Mexico, Mexico",
+          "geoLocationPath": [
+            {
+              "name": "Mexico",
+              "type": "Country",
+              "providerLocationId": "mexico",
+              "__typename": "GeoLocation"
+            },
+            {
+              "name": "Mexico",
+              "type": "Region",
+              "providerLocationId": "mexico/mexico",
+              "__typename": "GeoLocation"
+            },
+            {
+              "name": "Coacalco",
+              "type": "City",
+              "providerLocationId": "mexico/mexico/coacalco",
+              "__typename": "GeoLocation"
+            }
+          ],
+          "__typename": "AutocompleteLocation"
+        }
+      ],
+      "__typename": "AutocompleteLocationResult"
+    }
+  }
+}

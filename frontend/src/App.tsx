@@ -2,9 +2,12 @@ import type { User } from 'firebase/auth'
 import { useEffect, useState } from 'react'
 import { appConfig, type AppServices } from './firebase'
 import { EducationSection } from './sections/EducationSection'
+import { EligibilitySection } from './sections/EligibilitySection'
 import { ExperienceSection } from './sections/ExperienceSection'
 import { PersonalSection } from './sections/PersonalSection'
+import { PreferencesSection } from './sections/PreferencesSection'
 import { ResumesSection } from './sections/ResumesSection'
+import { SelfIdSection } from './sections/SelfIdSection'
 import { SkillsSection } from './sections/SkillsSection'
 import { useAuth } from './useAuth'
 
@@ -14,6 +17,9 @@ const TABS = [
   { id: 'experience', label: 'Experience' },
   { id: 'education', label: 'Education' },
   { id: 'skills', label: 'Skills' },
+  { id: 'eligibility', label: 'Eligibility' },
+  { id: 'self-id', label: 'Self-ID' },
+  { id: 'preferences', label: 'Preferences' },
 ] as const
 type TabId = (typeof TABS)[number]['id']
 const DEFAULT_TAB: TabId = 'personal'
@@ -59,6 +65,9 @@ function Workspace({ services, user, onSessionExpired }: { services: AppServices
       {tab === 'experience' && <ExperienceSection services={services} user={user} />}
       {tab === 'education' && <EducationSection services={services} user={user} />}
       {tab === 'skills' && <SkillsSection services={services} user={user} />}
+      {tab === 'eligibility' && <EligibilitySection services={services} user={user} />}
+      {tab === 'self-id' && <SelfIdSection services={services} user={user} />}
+      {tab === 'preferences' && <PreferencesSection services={services} user={user} />}
     </>
   )
 }
