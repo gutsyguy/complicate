@@ -230,6 +230,54 @@ describe("resume variants and versions", () => {
   });
 });
 
+describe("self-identification", () => {
+  it("accepts any subset of known answers, and an existing profile without them still updates", async () => {
+    const profile = doc(aliceDb(), `users/${ALICE}`);
+    await assertSucceeds(setDoc(profile, { personal: { firstName: "Al" } }, { merge: true }));
+    await assertSucceeds(setDoc(profile, { selfId: { gender: "female", veteran: "decline" } }, { mergeFields: ["selfId"] }));
+    await assertSucceeds(setDoc(profile, { selfId: {} }, { mergeFields: ["selfId"] }));
+  });
+
+  it("rejects unknown questions and values", async () => {
+    const profile = doc(aliceDb(), `users/${ALICE}`);
+    await assertFails(setDoc(profile, { selfId: { gender: "other" } }, { merge: true }));
+    await assertFails(setDoc(profile, { selfId: { religion: "decline" } }, { merge: true }));
+    await assertFails(setDoc(profile, { selfId: "decline" }, { merge: true }));
+  });
+});
+
+describe("preferences", () => {
+  it("accepts short pronouns and rejects unknown keys or long text", async () => {
+    const profile = doc(aliceDb(), `users/${ALICE}`);
+    await assertSucceeds(setDoc(profile, { preferences: { pronouns: "She/Her" } }, { merge: true }));
+    await assertFails(setDoc(profile, { preferences: { pronouns: "x".repeat(31) } }, { merge: true }));
+    await assertFails(setDoc(profile, { preferences: { salary: "lots" } }, { merge: true }));
+  });
+});
+
+describe("eligibility", () => {
+  const valid = { authorized: "yes", sponsorship: "no", relocate: "" };
+
+  it("lets the owner save, read and delete one document per country", async () => {
+    await assertSucceeds(setDoc(doc(aliceDb(), `users/${ALICE}/eligibility/US`), valid));
+    await assertSucceeds(setDoc(doc(aliceDb(), `users/${ALICE}/eligibility/CA`), { ...valid, relocate: "yes" }));
+    await assertSucceeds(getDocs(collection(aliceDb(), `users/${ALICE}/eligibility`)));
+    await assertSucceeds(deleteDoc(doc(aliceDb(), `users/${ALICE}/eligibility/CA`)));
+    await assertFails(getDoc(doc(bobDb(), `users/${ALICE}/eligibility/US`)));
+    await assertFails(setDoc(doc(bobDb(), `users/${ALICE}/eligibility/US`), valid));
+  });
+
+  it("rejects bad country codes, bad answers, and missing or extra keys", async () => {
+    const at = (code: string) => doc(aliceDb(), `users/${ALICE}/eligibility/${code}`);
+    await assertFails(setDoc(at("us"), valid));
+    await assertFails(setDoc(at("USA"), valid));
+    await assertFails(setDoc(at("US"), { ...valid, authorized: "maybe" }));
+    await assertFails(setDoc(at("US"), { ...valid, relocate: "no thanks" }));
+    await assertFails(setDoc(at("US"), { authorized: "yes", sponsorship: "no" }));
+    await assertFails(setDoc(at("US"), { ...valid, note: "x" }));
+  });
+});
+
 describe("everything else", () => {
   it("is denied even to signed-in users", async () => {
     await assertFails(getDoc(doc(aliceDb(), "settings/global")));

@@ -1,0 +1,27 @@
+:root {
+  color-scheme: light dark;
+  font: 14px/1.4 system-ui, sans-serif;
+  --accent: #4f46e5;
+  --muted: #64748b;
+  --warn: #b45309;
+  --danger: #b91c1c;
+  --border: #cbd5e1;
+}
+body { margin: 0; width: 340px; }
+main { padding: 12px; display: grid; gap: 10px; }
+h1 { font-size: 16px; margin: 0; }
+h2 { font-size: 13px; margin: 0 0 4px; }
+p { margin: 0; }
+.muted { color: var(--muted); font-size: 12px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+button, select { font: inherit; }
+button { padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border); background: transparent; cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: white; }
+button:disabled { opacity: 0.5; cursor: default; }
+button.link { border: none; padding: 0; color: var(--accent); text-decoration: underline; background: none; text-align: left; }
+select { width: 100%; padding: 6px; border-radius: 6px; border: 1px solid var(--border); background: transparent; }
+.alert { color: var(--danger); }
+ul { margin: 0; padding-left: 18px; }
+li { margin: 2px 0; }
+.attention li { color: var(--warn); }
+.reason { display: block; color: var(--muted); font-size: 12px; }

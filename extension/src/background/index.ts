@@ -1,0 +1,117 @@
+import { isAllowedOrigin } from '../shared/allowlist'
+import {
+  attempt as attemptWith,
+  type BackgroundRequest,
+  type FillReport,
+  isBackgroundRequest,
+  type PopupState,
+  type Result,
+  sendToContent,
+  type VariantOption,
+} from '../shared/messages'
+import { signIn, signOut } from './auth'
+import { toUserMessage, UserFacingError } from './errors'
+import { listVariants, loadFillData, loadResume, readProfile } from './fillData'
+import { forgetFrame, forgetTab, pickTarget, recordFrame } from './frames'
+import { currentUser, exposeE2eSignIn, requireUser } from './services'
+
+const LAST_VARIANT_KEY = 'lastVariantId'
+
+exposeE2eSignIn()
+
+const attempt = <T>(work: () => Promise<T>): Promise<Result<T>> => attemptWith(work, toUserMessage)
+
+/** Last used, then the profile default, then the first usable variant; each only if it is still usable. */
+function chooseVariant(variants: VariantOption[], lastUsed: unknown, profileDefault: string | null | undefined): string | null {
+  const usable = (id: unknown) => variants.some((variant) => variant.id === id && variant.usable)
+  if (typeof lastUsed === 'string' && usable(lastUsed)) return lastUsed
+  if (profileDefault && usable(profileDefault)) return profileDefault
+  return variants.find((variant) => variant.usable)?.id ?? null
+}
+
+async function getState(tabId: number): Promise<PopupState> {
+  const user = await currentUser()
+  if (!user) return { signedIn: false }
+  const [profile, variants, stored, target] = await Promise.all([
+    readProfile(user.uid),
+    listVariants(user.uid),
+    chrome.storage.local.get(LAST_VARIANT_KEY),
+    pickTarget(tabId),
+  ])
+  return {
+    signedIn: true,
+    email: user.email ?? '',
+    variants,
+    selectedVariantId: chooseVariant(variants, stored[LAST_VARIANT_KEY], profile.defaultResumeId),
+    target,
+  }
+}
+
+async function fill(tabId: number, variantId: string | null): Promise<FillReport> {
+  const user = await requireUser()
+  const target = await pickTarget(tabId)
+  if (!target) throw new UserFacingError('No application form found on this page.')
+  // Read only now, on click; the payload is dropped when this handler returns.
+  const payload = await loadFillData(user.uid, variantId)
+  let result: Result<FillReport>
+  try {
+    result = await sendToContent(tabId, target.frameId, { type: 'fill', payload })
+  } catch {
+    // The page navigated or was reloaded since it reported its form.
+    await forgetFrame(tabId, target.frameId)
+    throw new UserFacingError('The page changed. Reload the job page and try again.')
+  }
+  if (variantId !== null) await chrome.storage.local.set({ [LAST_VARIANT_KEY]: variantId })
+  if (!result.ok) throw new UserFacingError(result.message)
+  return result.value
+}
+
+const isExtensionPage = (sender: chrome.runtime.MessageSender) =>
+  sender.tab === undefined || sender.url?.startsWith(chrome.runtime.getURL('')) === true
+/** The sending frame, if it is a content script on an allow-listed job site. */
+function atsFrameOf(sender: chrome.runtime.MessageSender): { tabId: number; frameId: number; origin: string } | null {
+  const tabId = sender.tab?.id
+  const { frameId, origin } = sender
+  if (tabId === undefined || frameId === undefined || origin === undefined || !isAllowedOrigin(origin)) return null
+  return { tabId, frameId, origin }
+}
+
+async function handle(request: BackgroundRequest, sender: chrome.runtime.MessageSender): Promise<unknown> {
+  switch (request.type) {
+    // From content scripts on allow-listed job sites only.
+    case 'formDetected': {
+      const frame = atsFrameOf(sender)
+      if (frame) await recordFrame(frame.tabId, frame.frameId, frame.origin, request.fieldCount)
+      return null
+    }
+    case 'formGone': {
+      const frame = atsFrameOf(sender)
+      if (frame) await forgetFrame(frame.tabId, frame.frameId)
+      return null
+    }
+    case 'downloadResume':
+      if (!atsFrameOf(sender)) return { ok: false, message: 'Not allowed.' }
+      return attempt(async () => loadResume((await requireUser()).uid, request.variantId))
+    // From the extension's own popup only: a job page can never start a fill or a sign-in.
+    case 'getState':
+      return isExtensionPage(sender) ? attempt(() => getState(request.tabId)) : null
+    case 'signIn':
+      return isExtensionPage(sender) ? attempt(async () => (await signIn(), null)) : null
+    case 'signOut':
+      return isExtensionPage(sender) ? attempt(async () => (await signOut(), null)) : null
+    case 'fill':
+      return isExtensionPage(sender) ? attempt(() => fill(request.tabId, request.variantId)) : null
+    default: {
+      const unhandled: never = request
+      return unhandled
+    }
+  }
+}
+
+chrome.runtime.onMessage.addListener((request: unknown, sender, sendResponse) => {
+  if (sender.id !== chrome.runtime.id || !isBackgroundRequest(request)) return false
+  void handle(request, sender).then(sendResponse)
+  return true // keeps sendResponse valid while the async handler runs
+})
+
+chrome.tabs.onRemoved.addListener((tabId) => void forgetTab(tabId))

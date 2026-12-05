@@ -10,7 +10,8 @@ This is a roadmap of chunks, not an implementation plan. Each milestone ends in 
 ## What exists today
 - `worker/`: TypeScript Cloudflare Worker for authenticated resume upload and download in R2. It replaced the Go backend (removed once the Worker matched its upload behaviour).
 - `frontend/`: Vite + React + TS template. It becomes the extension's options page, so there is no separate web app.
-- `.github/workflows/`: CI for the Worker, Firestore rules and frontend.
+- `.github/workflows/`: CI for the Worker, Firestore rules, frontend and extension.
+- `extension/`: the MV3 extension: sign-in, popup and the Ashby adapter (M2 and M3; see `extension/README.md`). M1 now includes eligibility, self-ID and preferences.
 
 ## Architecture
 ```

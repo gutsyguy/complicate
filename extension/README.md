@@ -1,0 +1,66 @@
+# Complicate extension
+
+A Chrome (MV3) extension that fills job applications on Ashby from the profile you keep in the options page
+(`frontend/`, hosted at complicate.pages.dev). It fills only when you click **Fill**, and it never submits:
+you review every answer and press Submit yourself. Greenhouse and Lever come next (docs/ROADMAP.md, M4).
+
+## How it works
+
+- **Popup** (`src/popup/`): sign in, pick the resume to attach, click Fill, and see what was filled and what needs you.
+- **Service worker** (`src/background/`):
+  - signs in with the Chrome profile's Google account (`chrome.identity`), then exchanges that for a Firebase session
+  - reads your profile from Firestore only when you click Fill
+  - downloads the resume from the Worker and checks it against its stored SHA-256
+- **Content script** (`src/content/`) runs only on the allow-listed job sites (`src/shared/allowlist.ts`):
+  - finds the form's questions
+  - matches each one exactly against known wordings (`src/content/dictionary.ts`)
+  - fills the empty questions it is sure of, and highlights the rest
+
+Rules the code keeps:
+
+- **Never guess.** An unknown, reworded or ambiguous question is left empty and highlighted. Legal questions are
+  answered only for a country you saved in Eligibility. That country comes from the question itself, or from the
+  job's own location when the question names none.
+- **Never overwrite you.** Questions that already have an answer, or that you have typed in, are left alone.
+- **Sensitive answers stay in memory.** Eligibility and self-identification are read on Fill, used, and dropped.
+  They are never stored by the extension, logged, or shown in the popup.
+
+## Setup
+
+1. `cp .env.example .env.local`, then fill in the values.
+2. Generate the extension's key pair. The public key keeps the extension id fixed, which the OAuth client is bound to:
+   ```sh
+   openssl genrsa 2048 | openssl pkcs8 -topk8 -nocrypt -out key.pem   # private: keep it out of git (*.pem is ignored)
+   openssl rsa -in key.pem -pubout -outform DER | openssl base64 -A    # → VITE_EXTENSION_PUBLIC_KEY
+   ```
+   Load the built extension once to read its id on `chrome://extensions`.
+3. In Google Cloud for the Firebase project:
+   - Go to APIs & Services → Credentials, create an OAuth client of type **Chrome Extension** with that id, and
+     put its client id in `VITE_GOOGLE_OAUTH_CLIENT_ID`.
+   - Make sure the Firebase browser API key has no HTTP-referrer restriction that would block `chrome-extension://`.
+4. Run `RELEASE_BUILD=1 pnpm build`. A release build refuses to start if any value is missing.
+5. Load `dist/` with **Load unpacked** on `chrome://extensions`.
+
+The Worker needs no change: the extension has a host permission for the Worker's URL, so its requests skip CORS.
+
+Sign-in uses the Google account of the Chrome profile. To use another account, use another Chrome profile.
+
+## Development
+
+| Command | What it does |
+| --- | --- |
+| `pnpm build` | Typecheck and build `dist/`. |
+| `pnpm lint` | Lint the extension. |
+| `pnpm test` | Run the matcher's table tests (`src/content/matcher.test.ts`). |
+| `pnpm check:manifest` | Fail if `dist/` could run outside the allow-list or contains test-only code. |
+| `pnpm test:e2e` | Build `dist-e2e/` and run the Playwright tests against the Firebase emulators. |
+
+The e2e tests:
+
+- load the unpacked extension
+- replay a recorded Ashby form (`e2e/fixtures/ashby-notion.har.zip`) and hand-written Ashby-like pages
+- serve resumes from a local stub (`e2e/worker-stub.ts`)
+- block every request that could submit, and fail if one is attempted
+
+When Ashby's markup changes, re-record the form with `node scripts/record-ashby.mjs`. The recorder is read-only:
+it never fills or submits anything, and it strips cookies from the saved file.

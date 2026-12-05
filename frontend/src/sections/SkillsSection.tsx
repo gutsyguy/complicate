@@ -27,8 +27,9 @@ function SkillsEditor({ services, user, skills }: { services: AppServices; user:
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    // A comma also adds, so a pasted "Go, Rust" can be entered one skill at a time.
-    if (event.key === ',') {
+    // A comma also adds, so a pasted "Go, Rust" can be entered one skill at a time. Enter is handled here too:
+    // the browser ignores Enter in a form whose submit button is disabled, as Add is while a save is pending.
+    if (event.key === ',' || event.key === 'Enter') {
       event.preventDefault()
       void add()
     }

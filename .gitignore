@@ -4,6 +4,7 @@
 !**/.env.example
 # Dummy values for the offline emulator e2e tests (no secrets).
 !/frontend/.env.e2e
+!/extension/.env.e2e
 
 .DS_Store
 
@@ -47,3 +48,11 @@
 
 # Wrangler (Pages deploys) local state
 /frontend/.wrangler
+
+# Extension
+/extension/node_modules
+/extension/dist
+/extension/dist-e2e
+/extension/test-results
+/extension/playwright-report
+/extension/*-debug.log

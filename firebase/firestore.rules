@@ -44,12 +44,41 @@ service cloud.firestore {
       return skills is list && skills.size() <= 100;
     }
 
+    // Each answer is optional (missing means "decline"); values mirror SELF_ID_QUESTIONS in profileModel.ts.
+    function isSelfId(s) {
+      return s is map
+        && s.keys().hasOnly(['gender', 'ethnicity', 'veteran', 'disability'])
+        && (!('gender' in s) || s.gender in ['female', 'male', 'non_binary', 'decline'])
+        && (!('ethnicity' in s) || s.ethnicity in ['hispanic_latino', 'white', 'black', 'asian', 'native_american',
+                                                   'pacific_islander', 'two_or_more', 'decline'])
+        && (!('veteran' in s) || s.veteran in ['protected_veteran', 'not_veteran', 'decline'])
+        && (!('disability' in s) || s.disability in ['yes', 'no', 'decline']);
+    }
+
+    function isPreferences(p) {
+      return p is map
+        && p.keys().hasOnly(['pronouns'])
+        && isText(p.get('pronouns', ''), 0, 30);
+    }
+
     // Every top-level key is optional: the document is created by whichever section saves first.
     function isProfile(d) {
-      return d.keys().hasOnly(['personal', 'skills', 'defaultResumeId'])
+      return d.keys().hasOnly(['personal', 'skills', 'defaultResumeId', 'selfId', 'preferences'])
         && (!('personal' in d) || isPersonal(d.personal))
         && (!('skills' in d) || isSkills(d.skills))
-        && (!('defaultResumeId' in d) || d.defaultResumeId == null || isText(d.defaultResumeId, 1, 128));
+        && (!('defaultResumeId' in d) || d.defaultResumeId == null || isText(d.defaultResumeId, 1, 128))
+        && (!('selfId' in d) || isSelfId(d.selfId))
+        && (!('preferences' in d) || isPreferences(d.preferences));
+    }
+
+    // One document per country, keyed by its ISO 3166-1 alpha-2 code.
+    function isEligibility(d, countryCode) {
+      return countryCode.matches('^[A-Z]{2}$')
+        && d.keys().hasAll(['authorized', 'sponsorship', 'relocate'])
+        && d.keys().hasOnly(['authorized', 'sponsorship', 'relocate'])
+        && d.authorized in ['yes', 'no']
+        && d.sponsorship in ['yes', 'no']
+        && d.relocate in ['yes', 'no', ''];
     }
 
     function isExperience(d) {
@@ -118,6 +147,11 @@ service cloud.firestore {
       match /education/{id} {
         allow read, delete: if isGoogleUser(uid);
         allow create, update: if isGoogleUser(uid) && isEducation(request.resource.data);
+      }
+
+      match /eligibility/{countryCode} {
+        allow read, delete: if isGoogleUser(uid);
+        allow create, update: if isGoogleUser(uid) && isEligibility(request.resource.data, countryCode);
       }
 
       // Resume variants and versions are archived, never deleted: applications will reference them.
