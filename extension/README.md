@@ -49,6 +49,19 @@ Applications tab and previews the exact resume sent.
   success-view selector (`SUCCESS_CONTAINER` in `src/content/ashby.ts`) and for embedded job boards' URLs. If the
   extension is reloaded or updated while a form is open, that page's Submit can't be recorded.
 
+## Keyword check
+
+On a job page, **Check keywords** in the popup lists the skill and technology keywords the job description
+mentions, split into the ones the chosen resume mentions and the ones it doesn't.
+
+- It all runs in the popup, on this device. The job description comes from the page's own job data, and the
+  resume is the same hash-checked file a fill attaches (PDF or DOCX). Nothing is stored or sent anywhere new.
+- Keywords come from a fixed dictionary (`src/shared/keywordDictionary.ts`) plus the skills in your profile.
+  Matching is whole-word and never guesses: words that are also everyday English ("Go", "Make", "rust") only
+  count in a form that can't be mistaken (`golang`, `Makefile`, the capitalized product name).
+- If the resume can't be read (a scan, a password, an unsupported format), the job's keywords are still listed,
+  with the reason.
+
 ## Setup
 
 1. `cp .env.example .env.local`, then fill in the values.

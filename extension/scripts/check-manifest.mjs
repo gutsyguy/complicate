@@ -46,7 +46,7 @@ function* files(dir) {
   }
 }
 for (const path of files(distDir)) {
-  if (!/\.(js|html)$/.test(path)) continue
+  if (!/\.(m?js|html)$/.test(path)) continue
   const text = readFileSync(path, 'utf8')
   for (const needle of FORBIDDEN_IN_BUNDLE) {
     if (text.includes(needle)) problems.push(`${path} contains test-only code ("${needle}")`)

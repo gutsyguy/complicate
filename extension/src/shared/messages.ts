@@ -91,6 +91,15 @@ export type PopupState =
       unsynced: { pending: number; failed: number; full: boolean }
     }
 
+/** What the popup's keyword check needs. Lives only in the popup's memory; never stored or logged. */
+export interface KeywordInputs {
+  /** The job description as plain text (untrusted page content); empty when the page has none. */
+  description: string
+  /** The user's profile skills; empty when they couldn't be read (the dictionary still applies). */
+  skills: string[]
+  resume: ResumeResult
+}
+
 /** Error results carry a fixed user-facing message (see background/errors.ts); raw errors never cross. */
 export type Result<T> = { ok: true; value: T } | { ok: false; message: string }
 
@@ -116,6 +125,7 @@ export type BackgroundRequest =
   | { type: 'downloadResume'; variantId: string | null }
   | { type: 'recordSubmit'; submit: SubmitSnapshot }
   | { type: 'submitConfirmed' }
+  | { type: 'keywordInputs'; tabId: number; variantId: string | null }
 
 /** Sent to a content script (from the popup or the service worker). */
 export type ContentRequest =
@@ -123,11 +133,15 @@ export type ContentRequest =
   | { type: 'getReport' }
   | { type: 'scrollTo'; key: string }
   | { type: 'retryResume' }
+  | { type: 'jobDescription' }
 
 const BACKGROUND_REQUEST_TYPES: ReadonlySet<string> = new Set<BackgroundRequest['type']>([
   'getState', 'signIn', 'signOut', 'fill', 'formDetected', 'formGone', 'downloadResume', 'recordSubmit', 'submitConfirmed',
+  'keywordInputs',
 ])
-const CONTENT_REQUEST_TYPES: ReadonlySet<string> = new Set<ContentRequest['type']>(['fill', 'getReport', 'scrollTo', 'retryResume'])
+const CONTENT_REQUEST_TYPES: ReadonlySet<string> = new Set<ContentRequest['type']>([
+  'fill', 'getReport', 'scrollTo', 'retryResume', 'jobDescription',
+])
 
 const typeOf = (value: unknown) => (typeof value === 'object' && value !== null && 'type' in value ? value.type : undefined)
 
@@ -152,6 +166,7 @@ export interface BackgroundResponses {
   downloadResume: Result<ResumeResult>
   recordSubmit: Result<null>
   submitConfirmed: null
+  keywordInputs: Result<KeywordInputs>
 }
 
 export interface ContentResponses {
@@ -159,9 +174,14 @@ export interface ContentResponses {
   getReport: FillReport | null
   scrollTo: null
   retryResume: Result<FillReport>
+  jobDescription: string
 }
 
-export function sendToBackground<R extends BackgroundRequest>(request: R): Promise<BackgroundResponses[R['type']]> {
+/**
+ * Async so every failure is a rejection: once the extension is reloaded or updated under an open page,
+ * chrome.runtime.sendMessage throws synchronously ("Extension context invalidated"), which `.catch` can't see.
+ */
+export async function sendToBackground<R extends BackgroundRequest>(request: R): Promise<BackgroundResponses[R['type']]> {
   return chrome.runtime.sendMessage(request)
 }
 
