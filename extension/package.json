@@ -15,7 +15,9 @@
     "test:e2e": "pnpm build:e2e && ../firebase/node_modules/.bin/firebase emulators:exec --config ../firebase/firebase.json --project demo-complicate --only auth,firestore \"playwright test\""
   },
   "dependencies": {
+    "fflate": "^0.8.3",
     "firebase": "^13.4.0",
+    "pdfjs-dist": "6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

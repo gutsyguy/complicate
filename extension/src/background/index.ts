@@ -2,7 +2,11 @@ import { isAllowedOrigin } from '../shared/allowlist'
 import {
   attempt as attemptWith,
   type BackgroundRequest,
+  type ContentRequest,
+  type ContentResponses,
   type FillReport,
+  type FillTarget,
+  type KeywordInputs,
   isBackgroundRequest,
   type PopupState,
   type Result,
@@ -64,25 +68,47 @@ async function getState(tabId: number): Promise<PopupState> {
   }
 }
 
-async function fill(tabId: number, variantId: string | null): Promise<FillReport> {
-  const user = await requireUser()
+async function requireTarget(tabId: number): Promise<FillTarget> {
   const target = await pickTarget(tabId)
   if (!target) throw new UserFacingError('No application form found on this page.')
-  // Read only now, on click; the payload is dropped when this handler returns.
-  const payload = await loadFillData(user.uid, variantId)
-  let result: Result<FillReport>
+  return target
+}
+
+/** Sends to the frame with the form; a frame that no longer answers is forgotten. */
+async function sendToForm<R extends ContentRequest>(tabId: number, target: FillTarget, request: R): Promise<ContentResponses[R['type']]> {
   try {
-    result = await sendToContent(tabId, target.frameId, { type: 'fill', payload })
+    return await sendToContent(tabId, target.frameId, request)
   } catch {
     // The page navigated or was reloaded since it reported its form.
     await forgetFrame(tabId, target.frameId)
     throw new UserFacingError('The page changed. Reload the job page and try again.')
   }
+}
+
+async function fill(tabId: number, variantId: string | null): Promise<FillReport> {
+  const user = await requireUser()
+  const target = await requireTarget(tabId)
+  // Read only now, on click; the payload is dropped when this handler returns.
+  const payload = await loadFillData(user.uid, variantId)
+  const result: Result<FillReport> = await sendToForm(tabId, target, { type: 'fill', payload })
   if (variantId !== null) await chrome.storage.local.set({ [LAST_VARIANT_KEY]: variantId })
   if (!result.ok) throw new UserFacingError(result.message)
   // Only a fill that ran makes a later Submit on this tab (for this job) one Complicate filled.
   await rememberFill(tabId, user.uid, await targetPage(tabId))
   return result.value
+}
+
+/** The job description, profile skills and resume for the popup's keyword check. Computed there, never stored. */
+async function keywordInputs(tabId: number, variantId: string | null): Promise<KeywordInputs> {
+  const user = await requireUser()
+  const target = await requireTarget(tabId)
+  const [description, skills, resume] = await Promise.all([
+    sendToForm(tabId, target, { type: 'jobDescription' }),
+    // Skills only add keywords: without them the check still runs on the dictionary.
+    readProfile(user.uid).then((profile) => profile.skills ?? [], () => []),
+    loadResume(user.uid, variantId),
+  ])
+  return { description, skills, resume }
 }
 
 const isExtensionPage = (sender: chrome.runtime.MessageSender) =>
@@ -143,6 +169,8 @@ async function handle(request: BackgroundRequest, sender: chrome.runtime.Message
       return isExtensionPage(sender) ? attempt(async () => (await signOut(), null)) : null
     case 'fill':
       return isExtensionPage(sender) ? attempt(() => fill(request.tabId, request.variantId)) : null
+    case 'keywordInputs':
+      return isExtensionPage(sender) ? attempt(() => keywordInputs(request.tabId, request.variantId)) : null
     default: {
       const unhandled: never = request
       return unhandled

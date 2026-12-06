@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { OPTIONS_URL, USE_EMULATORS } from '../background/config'
 import {
   type FillReport,
@@ -7,9 +7,10 @@ import {
   sendToBackground,
   sendToContent,
 } from '../shared/messages'
+import { analyzeKeywords, type KeywordResult, KeywordResults } from './KeywordCheck'
 
 const CONNECTION_LOST = 'The extension could not reach this page. Reload the job page and try again.'
-type Action = 'signIn' | 'signOut' | 'fill' | 'retry'
+type Action = 'signIn' | 'signOut' | 'fill' | 'retry' | 'keywords'
 
 /** The tab to fill: the active one. E2E builds may name it in the URL, since the popup then runs in a tab itself. */
 async function targetTabId(): Promise<number | null> {
@@ -69,6 +70,15 @@ export function Popup() {
   const [report, setReport] = useState<FillReport | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState<Action | null>(null)
+  const [keywords, setKeywords] = useState<KeywordResult | null>(null)
+  // Bumped by every keyword check and resume change, so a slow check never shows results for another resume.
+  const keywordCheck = useRef(0)
+
+  /** Drops any keyword result, including one still being worked out, so it never sits next to another resume. */
+  function clearKeywords() {
+    keywordCheck.current++
+    setKeywords(null)
+  }
 
   async function refresh(tab: number) {
     const result = await sendToBackground({ type: 'getState', tabId: tab })
@@ -101,6 +111,7 @@ export function Popup() {
   }
 
   const signIn = () => run('signIn', async () => {
+    clearKeywords()
     const result = await sendToBackground({ type: 'signIn' })
     if (!result.ok) return setError(result.message)
     if (tabId !== null) await refresh(tabId)
@@ -108,6 +119,7 @@ export function Popup() {
   const signOut = () => run('signOut', async () => {
     await sendToBackground({ type: 'signOut' })
     setReport(null)
+    clearKeywords()
     if (tabId !== null) await refresh(tabId)
   })
   const fill = () => run('fill', async () => {
@@ -122,6 +134,21 @@ export function Popup() {
     if (!result.ok) return setError(result.message)
     setReport(result.value)
   })
+  const checkKeywords = () => run('keywords', async () => {
+    if (tabId === null) return
+    const check = ++keywordCheck.current
+    setKeywords(null)
+    const result = await sendToBackground({ type: 'keywordInputs', tabId, variantId })
+    if (check !== keywordCheck.current) return
+    if (!result.ok) return setError(result.message)
+    const outcome = await analyzeKeywords(result.value)
+    if (check === keywordCheck.current) setKeywords(outcome)
+  })
+  const chooseVariant = (id: string | null) => {
+    clearKeywords()
+    setError(null)
+    setVariantId(id)
+  }
   const scrollTo = (key: string) => {
     if (tabId !== null && state?.signedIn && state.target) void sendToContent(tabId, state.target.frameId, { type: 'scrollTo', key }).catch(() => {})
   }
@@ -156,7 +183,12 @@ export function Popup() {
 
           <label>
             <h2>Resume to attach</h2>
-            <select aria-label="Resume to attach" value={variantId ?? ''} onChange={(e) => setVariantId(e.target.value || null)}>
+            <select
+              aria-label="Resume to attach"
+              value={variantId ?? ''}
+              disabled={pending === 'keywords'}
+              onChange={(e) => chooseVariant(e.target.value || null)}
+            >
               {state.variants.length === 0 && <option value="">No resumes yet: add one in your profile</option>}
               {state.variants.map((variant) => (
                 <option key={variant.id} value={variant.id} disabled={!variant.usable}>
@@ -180,6 +212,10 @@ export function Popup() {
                 {pending === 'fill' ? 'Filling…' : 'Fill'}
               </button>
               <p className="muted">Review every answer, then press Submit yourself.</p>
+              <button type="button" onClick={checkKeywords} disabled={pending !== null}>
+                {pending === 'keywords' ? 'Checking…' : 'Check keywords'}
+              </button>
+              {keywords && <KeywordResults result={keywords} />}
             </>
           ) : (
             <p className="muted">Open an application form on Ashby to fill it.</p>

@@ -33,6 +33,8 @@ async function handle(request: ContentRequest): Promise<ContentResponses[Content
       return null
     case 'retryResume':
       return attempt(() => retryResume(downloadResume), toMessage)
+    case 'jobDescription':
+      return ashby.jobInfo().description
     default: {
       const unhandled: never = request
       return unhandled

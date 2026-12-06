@@ -26,3 +26,5 @@ ul { margin: 0; padding-left: 18px; }
 li { margin: 2px 0; }
 .attention li { color: var(--warn); }
 .reason { display: block; color: var(--muted); font-size: 12px; }
+.keywords { display: flex; flex-wrap: wrap; gap: 4px; padding: 0; list-style: none; }
+.keywords li { margin: 0; padding: 1px 6px; border: 1px solid var(--border); border-radius: 10px; font-size: 12px; }
