@@ -212,14 +212,16 @@ export function Popup() {
                 {pending === 'fill' ? 'Filling…' : 'Fill'}
               </button>
               <p className="muted">Review every answer, then press Submit yourself.</p>
-              <button type="button" onClick={checkKeywords} disabled={pending !== null}>
-                {pending === 'keywords' ? 'Checking…' : 'Check keywords'}
-              </button>
-              {keywords && <KeywordResults result={keywords} />}
             </>
           ) : (
             <p className="muted">Open an application form on Ashby to fill it.</p>
           )}
+
+          {/* Works on a posting's own tab too, which has no form (Ashby keeps the two apart). */}
+          <button type="button" onClick={checkKeywords} disabled={pending !== null}>
+            {pending === 'keywords' ? 'Checking…' : 'Check keywords'}
+          </button>
+          {keywords && <KeywordResults result={keywords} />}
 
           {report && (
             <>
