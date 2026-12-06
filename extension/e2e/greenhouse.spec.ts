@@ -33,11 +33,20 @@ const question = (frame: Page | ReturnType<Page['frameLocator']>, id: string) =>
 const chosen = (frame: Page | ReturnType<Page['frameLocator']>, id: string) => question(frame, id).locator('.select__single-value')
 const resumeUpload = (frame: Page | ReturnType<Page['frameLocator']>) => frame.locator('.file-upload[aria-labelledby="upload-label-resume"]')
 
+/**
+ * Waits until Greenhouse's scripts have taken over the server-rendered form. Before that, React resets what is
+ * typed and the upload does nothing (the extension then flags those fields, which is correct but not what these
+ * tests check). The phone widget's `.iti` wrapper exists only once the scripts have run; every recorded form has one.
+ */
+const formLive = (frame: Page | ReturnType<Page['frameLocator']>) =>
+  expect(frame.locator('.iti').first()).toBeAttached({ timeout: FILL_TIMEOUT_MS })
+
 async function openForm(context: BrowserContext, serviceWorker: Worker, extensionId: string, uid: string, url: string, seed: SeedOptions = {}) {
   await seedUser(uid, seed)
   const job = await context.newPage()
   // The form only reacts once its scripts have loaded.
   await job.goto(url, { waitUntil: 'networkidle' })
+  await formLive(job)
   const popup = await openPopup(context, extensionId, await formTabId(serviceWorker))
   await expect(popup.getByText('Application form found on job-boards.greenhouse.io.')).toBeVisible()
   return { job, popup }
@@ -162,6 +171,14 @@ test.describe('pressing Submit', () => {
 
 test('fills a Greenhouse form embedded in a company careers page', async ({ context, serviceWorker, extensionId, uid }) => {
   await seedUser(uid)
+  // Greenhouse starts its scripts from requestIdleCallback, which headless Chromium can starve indefinitely in a
+  // cross-origin iframe on a busy machine (CI, parallel workers): the form then never comes alive and the test
+  // would only time out. A real, visible tab gets its idle time; here the callback is run on a timer instead.
+  await context.addInitScript(() => {
+    if (location.hostname !== 'job-boards.greenhouse.io' || window === window.top) return
+    window.requestIdleCallback = (callback) =>
+      window.setTimeout(() => callback({ didTimeout: true, timeRemaining: () => 0 }), 1)
+  })
   await servePage(
     context,
     'https://careers.example.test/jobs/account-executive',
@@ -169,9 +186,10 @@ test('fills a Greenhouse form embedded in a company careers page', async ({ cont
   )
   const page = await context.newPage()
   await page.goto('https://careers.example.test/jobs/account-executive', { waitUntil: 'networkidle' })
+  const form = page.frameLocator('iframe[title="Apply"]')
+  await formLive(form)
   const popup = await openPopup(context, extensionId, await formTabId(serviceWorker))
   await fill(popup)
-  const form = page.frameLocator('iframe[title="Apply"]')
   await expect(form.locator('#first_name')).toHaveValue('Ada')
   await expect(chosen(form, GENDER)).toHaveText('Female')
 })
