@@ -11,18 +11,21 @@ import {
   SELF_ID_LABELS,
   SELF_ID_OPTIONS,
   type SelfIdKey,
-  SYSTEM_FIELDS,
+  type SystemField,
   TEXT_LABELS,
   type TextAnswerKey,
   YES_OPTIONS,
 } from './dictionary'
 
-export type FieldKind = 'text' | 'textarea' | 'select' | 'combobox' | 'choice' | 'file'
+/** `dropdown`: a single-select whose options are only known once it is opened (so `options` is empty). */
+export type FieldKind = 'text' | 'textarea' | 'select' | 'combobox' | 'dropdown' | 'choice' | 'file'
 
 /** What the matcher sees of a form field: no DOM, so it stays a pure function. */
 export interface FieldInfo {
-  /** Stable id: the label's `for` value. */
+  /** Stable id within the form (a label's `for` value or an input's `name`, depending on the site). */
   key: string
+  /** Set by the adapter for the site's own built-in fields (name, email, resume, EEO...). */
+  system?: SystemField
   label: string
   kind: FieldKind
   /** Option texts for choice and select fields, as shown on the page. */
@@ -40,8 +43,13 @@ export type Match =
   | { type: 'text'; value: string }
   /** Select the option with exactly this text. */
   | { type: 'option'; option: string }
-  /** Type `query` into the combobox and pick the option whose text normalizes to `want`. */
-  | { type: 'location'; query: string; want: string }
+  /** Open the dropdown and pick its one option whose normalized text is in `wanted`. */
+  | { type: 'choose'; wanted: readonly string[] }
+  /**
+   * Type `query` into the combobox and pick the option whose text normalizes to `want`. `city` and `countryCode`
+   * are for sites that word their suggestions differently.
+   */
+  | { type: 'location'; query: string; want: string; city: string; countryCode: string | null }
   | { type: 'resume' }
   /** No answer: left empty (and highlighted when required). */
   | { type: 'none'; reason: string }
@@ -81,19 +89,29 @@ function textAnswer(key: TextAnswerKey, { data }: MatchContext): string {
 }
 
 /** The one option whose normalized text is in `wanted`; null when none or several match. */
-function pickOption(options: string[], wanted: readonly string[]): string | null {
+export function pickOption(options: string[], wanted: readonly string[]): string | null {
   const wantedSet = new Set(wanted.map(normalizeText))
   const matches = options.filter((option) => wantedSet.has(normalizeText(option)))
   return matches.length === 1 ? matches[0] : null
 }
 
+const isChoiceKind = (field: FieldInfo) => field.kind === 'choice' || field.kind === 'select' || field.kind === 'dropdown'
+/** A question answered by picking exactly one option. */
+const isSingleChoice = (field: FieldInfo) => isChoiceKind(field) && !field.multiple
+
+/** The option to pick for `wanted`: chosen now when the options are known, or by the adapter once a dropdown opens. */
+function optionMatch(field: FieldInfo, wanted: readonly string[], noMatchReason: string): Match {
+  if (field.kind === 'dropdown') return { type: 'choose', wanted }
+  const option = pickOption(field.options, wanted)
+  return option ? { type: 'option', option } : none(noMatchReason)
+}
+
 function matchText(key: TextAnswerKey, field: FieldInfo, context: MatchContext): Match {
   const value = textAnswer(key, context)
   if (value === '') return none('Nothing saved for this in your profile.')
-  if (field.kind === 'choice' || field.kind === 'select') {
+  if (isChoiceKind(field)) {
     if (field.multiple) return none(UNKNOWN_QUESTION)
-    const option = pickOption(field.options, [value])
-    return option ? { type: 'option', option } : none('No option matches the answer saved in your profile.')
+    return optionMatch(field, [value], 'No option matches the answer saved in your profile.')
   }
   if (field.kind === 'text' || field.kind === 'textarea') return { type: 'text', value }
   return none(UNKNOWN_QUESTION)
@@ -107,15 +125,25 @@ function matchLocation(field: FieldInfo, { data }: MatchContext): Match {
   const code = resolveCountry(country)
   const parts = [city, region, code ? countryName(code) : country].filter((part): part is string => !!part)
   const want = parts.join(', ')
-  return field.kind === 'combobox' ? { type: 'location', query: city, want } : { type: 'text', value: want }
+  return field.kind === 'combobox' ? { type: 'location', query: city, want, city, countryCode: code } : { type: 'text', value: want }
 }
 
-function matchSelfId(question: SelfIdKey, field: FieldInfo, { data }: MatchContext): Match {
-  if ((field.kind !== 'choice' && field.kind !== 'select') || field.multiple) return none(UNKNOWN_QUESTION)
-  // A missing answer means "decline" (docs/ROADMAP.md, M1).
-  const answer: string = data.selfId[question] ?? 'decline'
-  const option = pickOption(field.options, SELF_ID_OPTIONS[question][answer] ?? [])
-  return option ? { type: 'option', option } : none('No option on this form matches your saved answer.')
+/**
+ * The stored answer to a self-ID question; a missing answer means "decline" (docs/ROADMAP.md, M1). The separate
+ * Hispanic/Latino question is answered only when the stored ethnicity says so: any other race says nothing about it.
+ */
+function selfIdAnswer(question: SelfIdKey, { data }: MatchContext): string | null {
+  if (question !== 'hispanic') return data.selfId[question] ?? 'decline'
+  const ethnicity = data.selfId.ethnicity ?? 'decline'
+  if (ethnicity === 'hispanic_latino') return 'yes'
+  return ethnicity === 'decline' ? 'decline' : null
+}
+
+function matchSelfId(question: SelfIdKey, field: FieldInfo, context: MatchContext): Match {
+  if (!isSingleChoice(field)) return none(UNKNOWN_QUESTION)
+  const answer = selfIdAnswer(question, context)
+  if (answer === null) return none('Your saved answers do not cover this question; answer it yourself.')
+  return optionMatch(field, SELF_ID_OPTIONS[question][answer] ?? [], 'No option on this form matches your saved answer.')
 }
 
 // ---- Legal questions ----
@@ -156,9 +184,8 @@ function matchLegal(normalizedLabel: string, field: FieldInfo, { data, jobCountr
     if (!entry) return none(`Add ${countryName(code)} in Eligibility to answer this.`)
     const answer: YesNo | '' = entry[question]
     if (answer === '') return none('Nothing saved for this in your profile.')
-    if ((field.kind !== 'choice' && field.kind !== 'select') || field.multiple) return none(UNKNOWN_QUESTION)
-    const option = pickOption(field.options, answer === 'yes' ? YES_OPTIONS : NO_OPTIONS)
-    return option ? { type: 'option', option } : none('The answer options are unusual; answer this yourself.')
+    if (!isSingleChoice(field)) return none(UNKNOWN_QUESTION)
+    return optionMatch(field, answer === 'yes' ? YES_OPTIONS : NO_OPTIONS, 'The answer options are unusual; answer this yourself.')
   }
   return null
 }
@@ -171,6 +198,7 @@ const RECORDABLE_TEXT_KEYS: ReadonlySet<TextAnswerKey> = new Set(
 )
 
 const SELF_ID_KEYS: ReadonlySet<string> = new Set(Object.keys(SELF_ID_LABELS))
+const isSelfIdKey = (key: string): key is SelfIdKey => SELF_ID_KEYS.has(key)
 
 const isLegalLabel = (normalizedLabel: string) => LEGAL_PATTERNS.some(({ pattern }) => pattern.test(normalizedLabel))
 
@@ -180,10 +208,10 @@ const isLegalLabel = (normalizedLabel: string) => LEGAL_PATTERNS.some(({ pattern
  * `unknown` (anything the dictionary doesn't recognize, and the resume) keeps only whether it was answered.
  */
 export function answerCategory(field: FieldInfo): 'known' | 'sensitive' | 'unknown' {
-  const system = SYSTEM_FIELDS[field.key]
+  const { system } = field
   if (system === 'resume') return 'unknown'
   if (system === 'location') return 'known'
-  if (system && SELF_ID_KEYS.has(system)) return 'sensitive'
+  if (system && isSelfIdKey(system)) return 'sensitive'
   if (system) return RECORDABLE_TEXT_KEYS.has(system as TextAnswerKey) ? 'known' : 'sensitive'
 
   const label = normalizeText(field.label)
@@ -198,12 +226,10 @@ export function answerCategory(field: FieldInfo): 'known' | 'sensitive' | 'unkno
 
 /** Decides what goes into one field. Exact matches only: anything else is left empty for the user. */
 export function matchField(field: FieldInfo, context: MatchContext): Match {
-  const system = SYSTEM_FIELDS[field.key]
+  const { system } = field
   if (system === 'resume') return field.kind === 'file' ? { type: 'resume' } : none(UNKNOWN_QUESTION)
   if (system === 'location') return matchLocation(field, context)
-  if (system === 'gender' || system === 'ethnicity' || system === 'veteran' || system === 'disability') {
-    return matchSelfId(system, field, context)
-  }
+  if (system && isSelfIdKey(system)) return matchSelfId(system, field, context)
   if (system) return matchText(system, field, context)
 
   const label = normalizeText(field.label)

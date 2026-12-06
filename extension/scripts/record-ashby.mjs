@@ -2,41 +2,16 @@
 // needs the `zip` and `unzip` commands). Read-only: only page loads and read queries reach Ashby, every
 // mutation is aborted, and Submit is never touched. The saved file keeps only Ashby's own hosts and has all
 // cookies removed. Re-record when the saved page no longer matches Ashby's markup.
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { chromium } from '@playwright/test'
+import { scrubHar } from './har.mjs'
 
 export const NOTION_APPLICATION_URL = 'https://jobs.ashbyhq.com/notion/1fc309c8-da20-4ff2-84c7-8b863ece2b0a/application'
 const FIXTURES = new URL('../e2e/fixtures/', import.meta.url)
 const READ_OPERATIONS = new Set(['ApiJobPosting', 'ApiOrganizationFromHostedJobsPageName', 'ApiAutocompleteGeoLocation'])
 const LOCATION_QUERY = 'San Francisco'
 const KEPT_HOSTS = /^https:\/\/([a-z0-9-]+\.)*(ashbyhq|ashbyprd)\.com\//
-const SESSION_HEADERS = new Set(['cookie', 'set-cookie'])
 const HAR_NAME = 'ashby-notion.har.zip'
-
-/** Drops third-party entries and every cookie header (session and tracking tokens) from the recording. */
-function scrubHar(zipPath) {
-  const work = mkdtempSync(join(tmpdir(), 'ashby-har-'))
-  try {
-    execFileSync('unzip', ['-q', zipPath, '-d', work])
-    const harPath = join(work, 'har.har')
-    const har = JSON.parse(readFileSync(harPath, 'utf8'))
-    har.log.entries = har.log.entries.filter((entry) => KEPT_HOSTS.test(entry.request.url))
-    for (const entry of har.log.entries) {
-      for (const part of [entry.request, entry.response]) {
-        part.headers = part.headers.filter((header) => !SESSION_HEADERS.has(header.name.toLowerCase()))
-        part.cookies = []
-      }
-    }
-    writeFileSync(harPath, JSON.stringify(har))
-    rmSync(zipPath)
-    execFileSync('zip', ['-q', '-j', '-r', zipPath, work])
-  } finally {
-    rmSync(work, { recursive: true, force: true })
-  }
-}
 
 mkdirSync(FIXTURES, { recursive: true })
 const browser = await chromium.launch()
@@ -72,6 +47,6 @@ await page.waitForResponse((response) => response.url().includes('op=ApiAutocomp
 await page.keyboard.press('Escape')
 await context.close()
 await browser.close()
-scrubHar(harPath)
+scrubHar(harPath, KEPT_HOSTS)
 writeFileSync(new URL('ashby-geo-san-francisco.json', FIXTURES), JSON.stringify(geoResponse, null, 2) + '\n')
 console.log('Recorded e2e/fixtures/ashby-notion.har.zip and e2e/fixtures/ashby-geo-san-francisco.json')

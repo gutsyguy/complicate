@@ -1,8 +1,8 @@
 # Complicate extension
 
-A Chrome (MV3) extension that fills job applications on Ashby from the profile you keep in the options page
-(`frontend/`, hosted at complicate.pages.dev). It fills only when you click **Fill**, and it never submits:
-you review every answer and press Submit yourself. Greenhouse and Lever come next (docs/ROADMAP.md, M4).
+A Chrome (MV3) extension that fills job applications on Ashby, Greenhouse and Lever from the profile you keep in
+the options page (`frontend/`, hosted at complicate.pages.dev). It fills only when you click **Fill**, and it never
+submits: you review every answer and press Submit yourself.
 
 ## How it works
 
@@ -11,7 +11,8 @@ you review every answer and press Submit yourself. Greenhouse and Lever come nex
   - signs in with the Chrome profile's Google account (`chrome.identity`), then exchanges that for a Firebase session
   - reads your profile from Firestore only when you click Fill
   - downloads the resume from the Worker and checks it against its stored SHA-256
-- **Content script** (`src/content/`) runs only on the allow-listed job sites (`src/shared/allowlist.ts`):
+- **Content script** (`src/content/`) runs only on the allow-listed job sites (`src/shared/allowlist.ts`), through
+  one adapter per site (`ashby.ts`, `greenhouse.ts`, `lever.ts`, all implementing `adapter.ts`):
   - finds the form's questions
   - matches each one exactly against known wordings (`src/content/dictionary.ts`)
   - fills the empty questions it is sure of, and highlights the rest
@@ -26,6 +27,17 @@ Rules the code keeps:
 - **Sensitive answers stay in memory.** Eligibility and self-identification are read on Fill, used, and dropped.
   They are never stored by the extension, logged, or shown in the popup.
 
+## Supported sites
+
+| Site | Hosts | Notes |
+| --- | --- | --- |
+| Ashby | `jobs.ashbyhq.com` | Embedded boards switch jobs with `?ashby_jid=`. |
+| Greenhouse | `job-boards.greenhouse.io` (and `boards.greenhouse.io`, which now redirects there) | Company-site iframe embeds (`/embed/job_app?for=&token=`) work too. Dropdowns are react-selects opened like a click; the resume is uploaded by Greenhouse as soon as it is attached. |
+| Lever | `jobs.lever.co` | Location is picked from Lever's own suggestions (city and country must match exactly one). Lever reads the resume after it is attached; fields it changes afterwards are flagged. |
+
+Out of scope for now: the EU hosts (`jobs.eu.lever.co`, `job-boards.eu.greenhouse.io`) and Greenhouse's old
+server-rendered form, which Greenhouse no longer serves.
+
 ## Application history (M5)
 
 When you press Submit on a form Complicate filled, the content script (`src/content/history.ts`) reads the page as
@@ -39,15 +51,19 @@ Applications tab and previews the exact resume sent.
 - **Answer values:** kept only for questions the dictionary recognizes as non-sensitive (name, email, phone,
   links, location, school, employer). Eligibility, self-ID and pronouns keep only "answered" or "declined", and
   every unrecognized question keeps only "answered" or "unanswered".
-- **Status:** `needs_confirmation` at the click; `submitted` once Ashby's success view replaces the form after
-  that click. Otherwise the user settles it in the options page. A re-click (after a validation error) updates the
+- **Status:** `needs_confirmation` at the click; `submitted` once the site confirms it after that click: Ashby's
+  success view replaces the form, while Greenhouse (`/confirmation`) and Lever (`/thanks`) navigate to a
+  confirmation page. A confirmation page counts only in the tab that pressed Submit, for the same job, within five
+  minutes; a bookmarked or reloaded one confirms nothing. Otherwise the user settles it in the options page. A re-click (after a validation error) updates the
   same attempt; each new fill starts a new one.
 - **Durable:** records wait in `chrome.storage.local` (`historyQueue`, at most 50) until Firestore accepts them.
   The queue is synced when a record is added, when the popup opens, on browser start and after sign-in. Records
   Firestore refuses are kept and counted in the popup, never dropped.
 - **Known limits:** the history needs a live check on Ashby (without submitting a real application) for the
   success-view selector (`SUCCESS_CONTAINER` in `src/content/ashby.ts`) and for embedded job boards' URLs. If the
-  extension is reloaded or updated while a form is open, that page's Submit can't be recorded.
+  extension is reloaded or updated while a form is open, that page's Submit can't be recorded. A Greenhouse embed
+  whose confirmation lands on the company's own page can't be seen, so it stays `needs_confirmation` for you to
+  settle. On sites that navigate away at once, the hash-checked resume record may not be sent, leaving it `unknown`.
 
 ## Keyword check
 
@@ -95,9 +111,13 @@ Sign-in uses the Google account of the Chrome profile. To use another account, u
 The e2e tests:
 
 - load the unpacked extension
-- replay a recorded Ashby form (`e2e/fixtures/ashby-notion.har.zip`) and hand-written Ashby-like pages
+- replay recorded forms (`e2e/fixtures/ashby-notion.har.zip`, `greenhouse.har.zip`, `lever.har.zip`) and
+  hand-written Ashby-like pages
 - serve resumes from a local stub (`e2e/worker-stub.ts`)
 - block every request that could submit, and fail if one is attempted
+- send Greenhouse's resume uploads to the local stub instead of Greenhouse's storage
 
-When Ashby's markup changes, re-record the form with `node scripts/record-ashby.mjs`. The recorder is read-only:
-it never fills or submits anything, and it strips cookies from the saved file.
+When a site's markup changes, re-record it with `node scripts/record-ashby.mjs` or
+`node scripts/record-ats.mjs greenhouse|lever`. The recorders are read-only: they never fill or submit anything
+(they only type a city to record location suggestions), and the saved files have cookies, per-visit tokens and
+signed upload policies removed (`scripts/har.mjs`).

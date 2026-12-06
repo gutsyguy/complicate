@@ -2,6 +2,7 @@
 // page would write. Shapes mirror frontend/src/profileModel.ts and firebase/firestore.rules.
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { expect } from '@playwright/test'
 
 const DOCUMENTS_URL = 'http://localhost:8080/v1/projects/demo-complicate/databases/(default)/documents'
 export const RESUME_BYTES = readFileSync(new URL('./fixtures/resume.pdf', import.meta.url))
@@ -109,4 +110,17 @@ export async function listDocuments(path: string): Promise<Record<string, Record
   if (!response.ok) throw new Error(`Listing ${path} failed: ${response.status}`)
   const body = (await response.json()) as { documents?: { name: string; fields?: Record<string, RestValue> }[] }
   return Object.fromEntries((body.documents ?? []).map((d) => [d.name.split('/').pop() ?? '', decodeFields(d.fields ?? {})]))
+}
+
+/** The single attempt recorded for `applicationId`, once one exists and matches `check`. */
+export async function recordedAttempt(uid: string, applicationId: string, check: (attempt: Record<string, Decoded>) => boolean) {
+  let attempt: Record<string, Decoded> | undefined
+  await expect
+    .poll(async () => {
+      const attempts = Object.values(await listDocuments(`users/${uid}/applications/${applicationId}/attempts`))
+      attempt = attempts.length === 1 && check(attempts[0]) ? attempts[0] : undefined
+      return attempt !== undefined
+    }, { timeout: 15_000 })
+    .toBe(true)
+  return attempt!
 }

@@ -1,4 +1,4 @@
-// Wording seen on Ashby forms, matched exactly after normalizeText. Add entries only from forms observed in
+// Wording seen on Ashby, Greenhouse and Lever forms, matched exactly after normalizeText. Add entries only from forms observed in
 // the wild (docs/ROADMAP.md, M3): a question that isn't here is left empty and highlighted.
 
 /** Text answers from the profile, keyed by what they fill. */
@@ -20,17 +20,8 @@ export const TEXT_LABELS = {
 } as const
 export type TextAnswerKey = keyof typeof TEXT_LABELS
 
-/** Ashby's built-in fields, by the label's `for` id. */
-export const SYSTEM_FIELDS: Record<string, TextAnswerKey | 'location' | 'resume' | SelfIdKey> = {
-  _systemfield_name: 'fullName',
-  _systemfield_email: 'email',
-  _systemfield_location: 'location',
-  _systemfield_resume: 'resume',
-  _systemfield_eeoc_gender: 'gender',
-  _systemfield_eeoc_race: 'ethnicity',
-  _systemfield_eeoc_veteran_status: 'veteran',
-  _systemfield_eeoc_disability_status: 'disability',
-}
+/** What a site's built-in field holds; each adapter maps its own field ids or names to these. */
+export type SystemField = TextAnswerKey | 'location' | 'resume' | SelfIdKey
 
 export const LOCATION_LABELS = ['location', 'current location', 'where are you located']
 
@@ -67,11 +58,13 @@ export const NO_OPTIONS = ['no']
 
 // ---- Self-identification ----
 
-export type SelfIdKey = 'gender' | 'ethnicity' | 'veteran' | 'disability'
+/** `hispanic` is Greenhouse's separate "Are you Hispanic/Latino?"; its answer is derived from the stored ethnicity. */
+export type SelfIdKey = 'gender' | 'ethnicity' | 'hispanic' | 'veteran' | 'disability'
 
 export const SELF_ID_LABELS: Record<SelfIdKey, string[]> = {
   gender: ['gender', 'gender identity'],
   ethnicity: ['race', 'ethnicity', 'race ethnicity', 'race and ethnicity'],
+  hispanic: ['are you hispanic latino'],
   veteran: ['veteran status', 'protected veteran status'],
   disability: ['disability status', 'disability'],
 }
@@ -107,6 +100,11 @@ export const SELF_ID_OPTIONS: Record<SelfIdKey, Record<string, string[]>> = {
       'native hawaiian or other pacific islander not hispanic or latino',
     ],
     two_or_more: ['two or more races', 'two or more races not hispanic or latino'],
+    decline: DECLINE_OPTIONS,
+  },
+  hispanic: {
+    yes: ['yes'],
+    no: ['no'],
     decline: DECLINE_OPTIONS,
   },
   veteran: {

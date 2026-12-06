@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { type BrowserContext, chromium, expect, type Page, test as base, type Worker } from '@playwright/test'
 import { seedUser, type SeedOptions } from './firestore'
+import { S3_UPLOAD_PATH, WORKER_STUB_PORT } from './worker-stub'
 
 const EXTENSION_DIR = resolve(import.meta.dirname, '../dist-e2e')
 export const NOTION_APPLICATION_URL = 'https://jobs.ashbyhq.com/notion/1fc309c8-da20-4ff2-84c7-8b863ece2b0a/application'
@@ -10,11 +11,39 @@ const EDGE_FORM = readFileSync(resolve(import.meta.dirname, 'fixtures/edge-form.
 const EDGE_FORM_PATH = '/e2e/edge-cases/application'
 const GEO_RESPONSE = readFileSync(resolve(import.meta.dirname, 'fixtures/ashby-geo-san-francisco.json'), 'utf8')
 const GRAPHQL_PATH = '/api/non-user-graphql'
-/** Mutations Ashby makes while a form is filled in (draft saving, file upload); anything else is a failure. */
-const EXPECTED_MUTATIONS = new Set(['ApiSetFormValue', 'ApiCreateFileUploadHandle'])
+/** Recorded Greenhouse and Lever pages (scripts/record-ats.mjs). */
+const GREENHOUSE_HAR = resolve(import.meta.dirname, 'fixtures/greenhouse.har.zip')
+const LEVER_HAR = resolve(import.meta.dirname, 'fixtures/lever.har.zip')
+export const GREENHOUSE_DISCORD_URL = 'https://job-boards.greenhouse.io/discord/jobs/8945798002'
+export const GREENHOUSE_GITLAB_URL = 'https://job-boards.greenhouse.io/gitlab/jobs/8771512002'
+export const GREENHOUSE_EMBED_URL = 'https://job-boards.greenhouse.io/embed/job_app?for=discord&token=8945798002'
+export const LEVER_APPLY_URL = 'https://jobs.lever.co/spotify/a7434f24-4a92-4771-9a5e-82d3f73da02f/apply'
+export const LEVER_POSTING_URL = 'https://jobs.lever.co/spotify/a7434f24-4a92-4771-9a5e-82d3f73da02f'
+const GREENHOUSE_OR_LEVER = /^https:\/\/([a-z0-9-]+\.)*(greenhouse\.io|lever\.co)\//
+const PRESIGNED_FIELDS_PATH = '/uncacheable_attributes/presigned_fields'
+const CLOUDFLARE_CHECK_PATH = '/cdn-cgi/'
+/** Greenhouse's upload target, pointed at the local stub so a resume upload never reaches Greenhouse's bucket. */
+const LOCAL_UPLOAD_TARGET = JSON.stringify({
+  url: `http://localhost:${WORKER_STUB_PORT}${S3_UPLOAD_PATH}`,
+  resume: { fields: {}, key: 'resumes/{timestamp}-{unique_id}' },
+  cover_letter: { fields: {}, key: 'cover-letters/{timestamp}-{unique_id}' },
+})
+/**
+ * Writes the job sites make while a form is filled in (Ashby's draft saving and file upload, Lever reading the
+ * resume, Cloudflare's bot check on Lever); anything else is a failure. Greenhouse and Lever requests are named `METHOD host/path`.
+ */
+const EXPECTED_MUTATIONS = new Set([
+  'ApiSetFormValue',
+  'ApiCreateFileUploadHandle',
+  'POST jobs.lever.co/parseResume',
+  'POST jobs.lever.co/cdn-cgi/',
+])
 
 export interface Ashby {
-  /** Every non-GET request the page tried to send, by GraphQL operation name (or URL). All are blocked. */
+  /**
+   * Every non-GET request a job site's page tried to send: Ashby's by GraphQL operation name (or URL path),
+   * Greenhouse's and Lever's as `METHOD host/path`. All are blocked.
+   */
   mutations: string[]
 }
 
@@ -41,6 +70,9 @@ export const test = base.extend<Fixtures>({
         '--disable-background-timer-throttling',
         '--disable-renderer-backgrounding',
         '--disable-backgrounding-occluded-windows',
+        // Greenhouse's resume upload is sent to the local stub (LOCAL_UPLOAD_TARGET); Chrome would otherwise ask
+        // for permission before a public page may reach localhost.
+        '--disable-features=LocalNetworkAccessChecks',
       ],
     })
     await provide(context)
@@ -62,12 +94,26 @@ export const test = base.extend<Fixtures>({
     )
     await provide(uid)
   },
-  // Automatic: nothing reaches the internet in any test. Ashby pages come from the recording or from test HTML,
-  // every mutation is blocked and logged, and the test fails if any of them looks like a submission.
+  // Automatic: nothing reaches the internet in any test. Job-site pages come from the recordings or from test
+  // HTML, every mutation is blocked and logged, and the test fails if any of them looks like a submission.
   ashby: [async ({ context, allowedMutations }, provide) => {
     const ashby: Ashby = { mutations: [] }
     await context.route(/^https:\/\//, (route) => route.abort())
-    await context.routeFromHAR(NOTION_HAR, { url: /^https:\/\//, notFound: 'fallback' })
+    for (const har of [NOTION_HAR, GREENHOUSE_HAR, LEVER_HAR]) {
+      await context.routeFromHAR(har, { url: /^https:\/\//, notFound: 'fallback' })
+    }
+    await context.route(GREENHOUSE_OR_LEVER, (route) => {
+      const request = route.request()
+      const url = new URL(request.url())
+      if (url.pathname === PRESIGNED_FIELDS_PATH) {
+        return route.fulfill({ contentType: 'application/json', body: LOCAL_UPLOAD_TARGET })
+      }
+      if (request.method() === 'GET') return route.fallback()
+      // Cloudflare's bot check posts to a per-visit path; it is named by its prefix.
+      const path = url.pathname.startsWith(CLOUDFLARE_CHECK_PATH) ? CLOUDFLARE_CHECK_PATH : url.pathname
+      ashby.mutations.push(`${request.method()} ${url.host}${path}`)
+      return route.abort()
+    })
     await context.route(/^https:\/\/jobs\.ashbyhq\.com\//, (route) => {
       const request = route.request()
       if (request.method() === 'GET') return route.fallback()
@@ -90,7 +136,12 @@ export { expect }
 
 /** Serves `html` at an Ashby URL, so the extension treats it as an Ashby page. */
 export async function serveAshbyPage(context: BrowserContext, path: string, html: string) {
-  await context.route(`https://jobs.ashbyhq.com${path}`, (route) => route.fulfill({ contentType: 'text/html', body: html }))
+  await servePage(context, `https://jobs.ashbyhq.com${path}`, html)
+}
+
+/** Serves `html` at `url` (any https URL: a job site's confirmation page, or a company page with an embed). */
+export async function servePage(context: BrowserContext, url: string, html: string) {
+  await context.route(url, (route) => route.fulfill({ contentType: 'text/html', body: html }))
 }
 
 /** The id of the tab whose content script reported a form (the service worker records it). */
