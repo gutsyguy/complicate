@@ -31,6 +31,8 @@ import {
 import { currentUser, exposeE2eSignIn, requireUser } from './services'
 
 const LAST_VARIANT_KEY = 'lastVariantId'
+/** The page itself, as opposed to an iframe in it. */
+const TOP_FRAME_ID = 0
 
 exposeE2eSignIn()
 
@@ -99,11 +101,25 @@ async function fill(tabId: number, variantId: string | null): Promise<FillReport
 }
 
 /** The job description, profile skills and resume for the popup's keyword check. Computed there, never stored. */
+/**
+ * The job description, from the form's frame when there is one. Otherwise from the page itself: job sites like
+ * Ashby show the posting and the application form on separate tabs, and the posting tab has no form.
+ */
+async function readJobDescription(tabId: number): Promise<string> {
+  const target = await pickTarget(tabId)
+  if (target) return sendToForm(tabId, target, { type: 'jobDescription' })
+  try {
+    return await sendToContent(tabId, TOP_FRAME_ID, { type: 'jobDescription' })
+  } catch {
+    // No content script answers here: not a supported job site, or the page predates an extension reload.
+    throw new UserFacingError('Open a job posting on Ashby to check its keywords. If one is open, reload it.')
+  }
+}
+
 async function keywordInputs(tabId: number, variantId: string | null): Promise<KeywordInputs> {
   const user = await requireUser()
-  const target = await requireTarget(tabId)
   const [description, skills, resume] = await Promise.all([
-    sendToForm(tabId, target, { type: 'jobDescription' }),
+    readJobDescription(tabId),
     // Skills only add keywords: without them the check still runs on the dictionary.
     readProfile(user.uid).then((profile) => profile.skills ?? [], () => []),
     loadResume(user.uid, variantId),
