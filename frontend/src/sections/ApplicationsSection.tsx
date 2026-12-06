@@ -131,7 +131,7 @@ function AttemptView({
       </div>
       {attempt.status === 'needs_confirmation' && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span>Ashby's confirmation wasn't seen. Did this application go through?</span>
+          <span>The job site's confirmation wasn't seen. Did this application go through?</span>
           <button type="button" className="btn" disabled={pending} onClick={() => void resolve('submitted')}>
             Mark submitted
           </button>

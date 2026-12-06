@@ -125,6 +125,8 @@ export type BackgroundRequest =
   | { type: 'downloadResume'; variantId: string | null }
   | { type: 'recordSubmit'; submit: SubmitSnapshot }
   | { type: 'submitConfirmed' }
+  /** From a site's own confirmation page (Greenhouse, Lever), reached by navigating after a Submit. */
+  | { type: 'confirmationPage' }
   | { type: 'keywordInputs'; tabId: number; variantId: string | null }
 
 /** Sent to a content script (from the popup or the service worker). */
@@ -137,7 +139,7 @@ export type ContentRequest =
 
 const BACKGROUND_REQUEST_TYPES: ReadonlySet<string> = new Set<BackgroundRequest['type']>([
   'getState', 'signIn', 'signOut', 'fill', 'formDetected', 'formGone', 'downloadResume', 'recordSubmit', 'submitConfirmed',
-  'keywordInputs',
+  'confirmationPage', 'keywordInputs',
 ])
 const CONTENT_REQUEST_TYPES: ReadonlySet<string> = new Set<ContentRequest['type']>([
   'fill', 'getReport', 'scrollTo', 'retryResume', 'jobDescription',
@@ -166,6 +168,7 @@ export interface BackgroundResponses {
   downloadResume: Result<ResumeResult>
   recordSubmit: Result<null>
   submitConfirmed: null
+  confirmationPage: Result<null>
   keywordInputs: Result<KeywordInputs>
 }
 

@@ -12,6 +12,7 @@ This is a roadmap of chunks, not an implementation plan. Each milestone ends in 
 - `frontend/`: Vite + React + TS template. It becomes the extension's options page, so there is no separate web app.
 - `.github/workflows/`: CI for the Worker, Firestore rules, frontend and extension.
 - `extension/`: the MV3 extension: sign-in, popup and the Ashby adapter (M2 and M3; see `extension/README.md`). M1 now includes eligibility, self-ID and preferences.
+- M4 Greenhouse and Lever adapters, with recorded-form e2e tests (fill, user edit, Submit capture, confirmation by navigation, Greenhouse iframe embed). Greenhouse's legacy server-rendered form is no longer served (every `boards.greenhouse.io` URL redirects to the new boards), so only the current form is supported. Pending: one live dry run per site.
 - M5 application history (Ashby): Submit capture, the local sync queue, the previous-application warning, and the options page's Applications tab with an inline preview of the resume sent (instead of a download). Answer values are kept only for recognized, non-sensitive questions. Pending: one live dry run to confirm Ashby's success selector.
 
 ## Architecture

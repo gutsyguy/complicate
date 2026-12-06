@@ -19,6 +19,7 @@ import { listVariants, loadFillData, loadResume, readProfile } from './fillData'
 import { sanitizeJobIdHint } from '../shared/historySanitize'
 import { forgetFrame, forgetTab, pickTarget, recordFrame, targetPage } from './frames'
 import {
+  confirmNavigation,
   confirmSubmit,
   flush,
   forgetHistoryTab,
@@ -103,7 +104,7 @@ async function fill(tabId: number, variantId: string | null): Promise<FillReport
 /** The job description, profile skills and resume for the popup's keyword check. Computed there, never stored. */
 /**
  * The job description, from the form's frame when there is one. Otherwise from the page itself: job sites like
- * Ashby show the posting and the application form on separate tabs, and the posting tab has no form.
+ * Ashby and Lever show the posting and the application form on separate tabs, and the posting tab has no form.
  */
 async function readJobDescription(tabId: number): Promise<string> {
   const target = await pickTarget(tabId)
@@ -112,7 +113,7 @@ async function readJobDescription(tabId: number): Promise<string> {
     return await sendToContent(tabId, TOP_FRAME_ID, { type: 'jobDescription' })
   } catch {
     // No content script answers here: not a supported job site, or the page predates an extension reload.
-    throw new UserFacingError('Open a job posting on Ashby to check its keywords. If one is open, reload it.')
+    throw new UserFacingError('Open a job posting on Ashby, Greenhouse or Lever to check its keywords. If one is open, reload it.')
   }
 }
 
@@ -169,6 +170,15 @@ async function handle(request: BackgroundRequest, sender: chrome.runtime.Message
       const frame = atsFrameOf(sender)
       if (frame) await confirmSubmit(frame.tabId).catch(() => {})
       return null
+    }
+    case 'confirmationPage': {
+      const frame = atsFrameOf(sender)
+      if (!frame || !sender.url) return { ok: false, message: 'Not allowed.' }
+      const pageUrl = sender.url
+      return attempt(async () => {
+        await confirmNavigation(frame.tabId, pageUrl)
+        return null
+      })
     }
     // From the extension's own popup only: a job page can never start a fill or a sign-in.
     case 'getState':

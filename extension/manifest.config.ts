@@ -1,6 +1,6 @@
 import { ATS_MATCH_PATTERNS } from './src/shared/allowlist.ts'
 
-const DESCRIPTION = 'Fills job applications on Ashby from your saved profile. You review every answer and press Submit.'
+const DESCRIPTION = 'Fills job applications on Ashby, Greenhouse and Lever from your saved profile. You review every answer and press Submit.'
 const OAUTH_SCOPES = ['openid', 'email', 'profile']
 
 /** The extension manifest (MV3), generated per build mode from the env files (see .env.example). */

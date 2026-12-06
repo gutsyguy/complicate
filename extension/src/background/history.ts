@@ -6,6 +6,7 @@ import { doc, getDoc, Timestamp, writeBatch } from 'firebase/firestore/lite'
 import {
   type ApplicationJob,
   type ApplicationStatus,
+  type AtsId,
   applicationIdOf,
   applicationsPath,
   attemptsPath,
@@ -16,6 +17,7 @@ import {
 } from '../../../frontend/src/profileModel'
 import type { SubmitSnapshot } from '../shared/messages'
 import { sha256Hex } from '../shared/hash'
+import { atsOfHost } from '../shared/allowlist'
 import { sanitizeJobIdHint, sanitizeSnapshot } from '../shared/historySanitize'
 import { UserFacingError } from './errors'
 import { currentUser, getServices } from './services'
@@ -27,10 +29,23 @@ const MAX_QUEUED_OPS = 50
 const FLUSH_OP_TIMEOUT_MS = 15_000
 const PREVIOUS_LOOKUP_TIMEOUT_MS = 1_500
 const URL_HASH_LENGTH = 16
-const ASHBY_JOB_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+/** Ashby and Lever both name a job by a UUID in its path. */
+const UUID_JOB_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const EMBED_JOB_ID_PARAM = 'ashby_jid'
 const UNKNOWN_SLUG = 'unknown'
 const MAX_SLUG_LENGTH = 100
+/** Greenhouse embeds name the board and the job in the query: `/embed/job_app?for={board}&token={jobId}`. */
+const GREENHOUSE_EMBED_PATH = /^\/embed\/job_app(\/|$)/
+const GREENHOUSE_BOARD_PARAM = 'for'
+const GREENHOUSE_JOB_PARAM = 'token'
+const GREENHOUSE_JOB_ID = /^\d+$/
+const GREENHOUSE_JOB_URL = 'https://job-boards.greenhouse.io'
+const LEVER_JOB_URL = 'https://jobs.lever.co'
+/** A navigation confirmation counts only this soon after the tab's Submit (matches the in-page watch). */
+const CONFIRM_WINDOW_MS = 5 * 60_000
+/** A confirmation page can load before the Submit it follows is recorded; it waits this long for the claim. */
+const CONFIRM_CLAIM_WAIT_MS = 5_000
+const CONFIRM_CLAIM_POLL_MS = 250
 /**
  * Firestore refusing the data itself: retrying the same write can't help. Anything else (offline, which
  * Firestore Lite reports as `unknown`, timeouts, an expired session) is retried on the next trigger.
@@ -40,6 +55,7 @@ const REFUSED_FIREBASE_CODES = new Set(['permission-denied', 'invalid-argument',
 // ---- Job key ----
 
 export interface JobKey {
+  ats: AtsId
   applicationId: string
   companySlug: string
   jobId: string
@@ -48,10 +64,61 @@ export interface JobKey {
 
 const shortHash = async (text: string) => (await sha256Hex(new TextEncoder().encode(text))).slice(0, URL_HASH_LENGTH)
 
+const slugOf = (part: string) => part.toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, MAX_SLUG_LENGTH) || UNKNOWN_SLUG
+const isKeyPart = (candidate: string | null | undefined): candidate is string => !!candidate && JOB_KEY_PART_PATTERN.test(candidate)
+
 /**
- * One key per job, from the frame's own URL (set by the browser, not the page): the path's job id, then an
- * embed's `ashby_jid`, then the posting's id, then a stable hash of the page, so re-applies still group.
+ * Ashby: the path's job id, then an embed's `ashby_jid`, then the posting's id, then a stable hash of the page,
+ * so re-applies still group.
  */
+async function ashbyKey(url: URL, jobIdHint: string | null): Promise<JobKey> {
+  const [slugPart = '', pathJobId = ''] = url.pathname.split('/').filter(Boolean)
+  const companySlug = slugOf(slugPart)
+  const pageWithoutQuery = url.origin + url.pathname
+  const candidates = [
+    UUID_JOB_ID.test(pathJobId) ? pathJobId.toLowerCase() : null,
+    url.searchParams.get(EMBED_JOB_ID_PARAM),
+    jobIdHint,
+  ]
+  const jobId = candidates.find(isKeyPart) ?? (await shortHash(pageWithoutQuery))
+  const jobUrl = url.protocol === 'https:' && pageWithoutQuery.length <= MAX_JOB_URL_LENGTH ? pageWithoutQuery : ''
+  return { ats: 'ashby', applicationId: applicationIdOf('ashby', companySlug, jobId), companySlug, jobId, jobUrl }
+}
+
+/**
+ * Greenhouse and Lever: the board and job id from the path (`/{board}/jobs/{id}`, `/{company}/{uuid}`) or a
+ * Greenhouse embed's query, and a canonical job URL so every page of one job (form, embed, confirmation) groups.
+ * Without an id, a hash of the whole page keeps distinct pages apart.
+ */
+async function pathKey(ats: 'greenhouse' | 'lever', url: URL): Promise<JobKey> {
+  const segments = url.pathname.split('/').filter(Boolean)
+  let board: string | null | undefined
+  let pathJobId: string | null | undefined
+  if (ats === 'greenhouse' && GREENHOUSE_EMBED_PATH.test(url.pathname)) {
+    board = url.searchParams.get(GREENHOUSE_BOARD_PARAM)
+    pathJobId = url.searchParams.get(GREENHOUSE_JOB_PARAM)
+  } else if (ats === 'greenhouse') {
+    board = segments[0]
+    pathJobId = segments[1] === 'jobs' ? segments[2] : null
+  } else {
+    board = segments[0]
+    pathJobId = segments[1]
+  }
+  const companySlug = slugOf(board ?? '')
+  const idPattern = ats === 'greenhouse' ? GREENHOUSE_JOB_ID : UUID_JOB_ID
+  const knownId = isKeyPart(pathJobId) && idPattern.test(pathJobId) ? pathJobId.toLowerCase() : null
+  const jobId = knownId ?? (await shortHash(url.origin + url.pathname + url.search))
+  const canonical =
+    knownId === null
+      ? ''
+      : ats === 'greenhouse'
+        ? `${GREENHOUSE_JOB_URL}/${companySlug}/jobs/${knownId}`
+        : `${LEVER_JOB_URL}/${companySlug}/${knownId}`
+  const jobUrl = canonical.length <= MAX_JOB_URL_LENGTH ? canonical : ''
+  return { ats, applicationId: applicationIdOf(ats, companySlug, jobId), companySlug, jobId, jobUrl }
+}
+
+/** One key per job, from the frame's own URL (set by the browser, not the page). Null off the allow-list. */
 export async function jobKeyFrom(pageUrl: string, jobIdHint: string | null): Promise<JobKey | null> {
   let url: URL
   try {
@@ -59,19 +126,10 @@ export async function jobKeyFrom(pageUrl: string, jobIdHint: string | null): Pro
   } catch {
     return null
   }
-  const [slugPart = '', pathJobId = ''] = url.pathname.split('/').filter(Boolean)
-  const companySlug = slugPart.toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, MAX_SLUG_LENGTH) || UNKNOWN_SLUG
-  const pageWithoutQuery = url.origin + url.pathname
-  const candidates = [
-    ASHBY_JOB_ID.test(pathJobId) ? pathJobId.toLowerCase() : null,
-    url.searchParams.get(EMBED_JOB_ID_PARAM),
-    jobIdHint,
-  ]
-  const jobId =
-    candidates.find((candidate): candidate is string => !!candidate && JOB_KEY_PART_PATTERN.test(candidate)) ??
-    (await shortHash(pageWithoutQuery))
-  const jobUrl = url.protocol === 'https:' && pageWithoutQuery.length <= MAX_JOB_URL_LENGTH ? pageWithoutQuery : ''
-  return { applicationId: applicationIdOf('ashby', companySlug, jobId), companySlug, jobId, jobUrl }
+  const ats = atsOfHost(url.hostname)
+  if (ats === 'ashby') return ashbyKey(url, jobIdHint)
+  if (ats === 'greenhouse' || ats === 'lever') return pathKey(ats, url)
+  return null
 }
 
 // ---- Per-tab state (chrome.storage.session: memory only) ----
@@ -84,6 +142,10 @@ interface TabHistory {
   uid: string
   applicationId: string | null
   attemptId: string | null
+  /** When the tab's last Submit claimed the attempt (service worker clock), for confirmation by navigation. */
+  claimedAt?: number
+  /** A confirmation page already confirmed this attempt; reloading it changes nothing. */
+  confirmedByPage?: true
 }
 
 /** One promise chain per kind of state, so each read-modify-write runs alone within this service worker. */
@@ -120,9 +182,9 @@ function claimAttempt(tabId: number, uid: string, applicationId: string): Promis
     const tab = await readTab(tabId)
     if (!tab || tab.uid !== uid) return null
     if (tab.applicationId !== null && tab.applicationId !== applicationId) return null
-    if (tab.attemptId) return tab.attemptId
-    const attemptId = crypto.randomUUID()
-    await writeTab(tabId, { ...tab, applicationId, attemptId })
+    // Every click refreshes the claim, so a re-click after fixing a validation error can still be confirmed.
+    const attemptId = tab.attemptId ?? crypto.randomUUID()
+    await writeTab(tabId, { ...tab, applicationId, attemptId, claimedAt: Date.now() })
     return attemptId
   })
 }
@@ -187,7 +249,7 @@ export async function recordSubmit(tabId: number, pageUrl: string, raw: SubmitSn
   const attemptId = await claimAttempt(tabId, user.uid, key.applicationId)
   if (!attemptId) return
   const job: ApplicationJob = {
-    ats: 'ashby',
+    ats: key.ats,
     companySlug: key.companySlug,
     jobId: key.jobId,
     jobUrl: key.jobUrl,
@@ -222,12 +284,53 @@ export async function recordSubmit(tabId: number, pageUrl: string, raw: SubmitSn
   void flush()
 }
 
-/** Ashby showed its success view after this tab's Submit. */
+/** The site showed its in-page success view (Ashby) after this tab's Submit. */
 export async function confirmSubmit(tabId: number): Promise<void> {
   // Through the tab chain, so a confirmation never overtakes the claim of the attempt it confirms.
   const tab = await tabSerial(() => readTab(tabId))
   if (!tab?.attemptId || !tab.applicationId) return
-  const { uid, applicationId, attemptId } = tab
+  await queueConfirmation(tab.uid, tab.applicationId, tab.attemptId)
+}
+
+/**
+ * The tab navigated to the site's confirmation page (Greenhouse, Lever). It confirms the tab's attempt only when
+ * that attempt was claimed by a Submit within the last few minutes, for the same job, and not confirmed already:
+ * a bookmarked, reloaded or unrelated confirmation page confirms nothing.
+ */
+export async function confirmNavigation(tabId: number, pageUrl: string): Promise<void> {
+  const key = await jobKeyFrom(pageUrl, null)
+  if (!key) return
+  const deadline = Date.now() + CONFIRM_CLAIM_WAIT_MS
+  for (;;) {
+    const outcome = await tabSerial(async (): Promise<ClaimCheck> => {
+      const tab = await readTab(tabId)
+      if (!tab) return 'ignore'
+      // The Submit that led here may still be on its way to claimAttempt.
+      if (!tab.attemptId || !tab.applicationId || tab.claimedAt === undefined) return 'wait'
+      if (tab.confirmedByPage || tab.applicationId !== key.applicationId) return 'ignore'
+      if (Date.now() - tab.claimedAt > CONFIRM_WINDOW_MS) return 'ignore'
+      return { uid: tab.uid, applicationId: tab.applicationId, attemptId: tab.attemptId }
+    })
+    if (outcome === 'ignore') return
+    if (outcome !== 'wait') {
+      await queueConfirmation(outcome.uid, outcome.applicationId, outcome.attemptId)
+      // Only once it is safely queued, so a failed write can be retried (confirming twice changes nothing).
+      await tabSerial(async () => {
+        const tab = await readTab(tabId)
+        if (tab?.attemptId === outcome.attemptId) await writeTab(tabId, { ...tab, confirmedByPage: true })
+      })
+      return
+    }
+    if (Date.now() >= deadline) return
+    await new Promise((resolve) => setTimeout(resolve, CONFIRM_CLAIM_POLL_MS))
+  }
+}
+
+/** What a confirmation page finds on its tab: an attempt to confirm, a claim still on its way, or nothing to do. */
+type ClaimCheck = 'wait' | 'ignore' | { uid: string; applicationId: string; attemptId: string }
+
+/** Marks the attempt submitted (confirmed by the job site) in the queue, then syncs. */
+async function queueConfirmation(uid: string, applicationId: string, attemptId: string): Promise<void> {
   await updateQueue((queue) => {
     const existing = queue.find((op) => op.attemptId === attemptId)
     if (existing) {

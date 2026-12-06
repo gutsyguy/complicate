@@ -113,7 +113,7 @@ test('checks keywords on a posting tab that has no application form', async ({ c
   const job = await context.newPage()
   await job.goto(`https://jobs.ashbyhq.com${POSTING_PATH}`)
   const popup = await openPopup(context, extensionId, await newestTabId(serviceWorker))
-  await expect(popup.getByText('Open an application form on Ashby to fill it.')).toBeVisible()
+  await expect(popup.getByText('Open an application form on Ashby, Greenhouse or Lever to fill it.')).toBeVisible()
 
   await popup.getByRole('button', { name: 'Check keywords' }).click()
   await expect(listItems(popup, 'In your resume')).toHaveText(['TypeScript'], { timeout: CHECK_TIMEOUT_MS })
@@ -127,5 +127,5 @@ test('says so when the tab is not a job page', async ({ context, serviceWorker, 
   const popup = await openPopup(context, extensionId, await newestTabId(serviceWorker))
 
   await popup.getByRole('button', { name: 'Check keywords' }).click()
-  await expect(popup.getByRole('alert')).toHaveText('Open a job posting on Ashby to check its keywords. If one is open, reload it.')
+  await expect(popup.getByRole('alert')).toHaveText('Open a job posting on Ashby, Greenhouse or Lever to check its keywords. If one is open, reload it.')
 })
